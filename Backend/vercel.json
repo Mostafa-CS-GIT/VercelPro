@@ -1,0 +1,32 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "app": {
+      "root": ".",
+      "framework": "express",
+      "entrypoint": "src/index.js",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "mlaim",
+          "format": "url",
+          "env": "MLAIM_URL"
+        }
+      ]
+    },
+    "mlaim": {
+      "root": "MLAIM",
+      "framework": "fastapi",
+      "entrypoint": "procura_ml_api:app",
+      "installCommand": "pip install -r inference-requirements.txt"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "app"
+      }
+    }
+  ]
+}
