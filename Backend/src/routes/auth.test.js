@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   forgotPasswordSchema,
+  findUserWithMatchingPassword,
   hashPasswordResetToken,
   profileUpdateSchema,
   registrationSchema,
@@ -12,7 +13,7 @@ import User from "../models/User.js";
 test("registration accepts and normalizes signup profile fields", () => {
   const result = registrationSchema.safeParse({
     name: "Test User",
-    email: "TEST@example.com",
+    email: " TEST@example.com ",
     password: "a-very-secure-password",
     profile: {
       dateOfBirth: "2000-01-02",
@@ -84,6 +85,22 @@ test("user password helpers use the same hashing method for reset flows", async 
 
   assert.equal(await user.verifyPassword(password), true);
   assert.equal(await user.verifyPassword("another-password"), false);
+});
+
+test("login finds the matching password when duplicate email records exist", async () => {
+  const firstUser = new User({ name: "First User", email: "test@example.com" });
+  const secondUser = new User({ name: "Second User", email: "test@example.com" });
+  await firstUser.setPassword("first-secure-password");
+  await secondUser.setPassword("second-secure-password");
+
+  assert.equal(
+    await findUserWithMatchingPassword([firstUser, secondUser], "second-secure-password"),
+    secondUser,
+  );
+  assert.equal(
+    await findUserWithMatchingPassword([firstUser, secondUser], "wrong-secure-password"),
+    null,
+  );
 });
 
 test("profile updates accept a bounded JPEG data URL", () => {

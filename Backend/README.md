@@ -79,7 +79,7 @@ The React sign-in and sign-up pages call the API and receive a JWT after success
 
 The profile page reads the authenticated user through `GET /api/auth/me`, and profile edits are saved through `PUT /api/auth/me`. The patient-info form saves general health measurements and disease-specific inputs to `POST /api/patients` on the first save, then updates that same owner-linked record with `PUT /api/patients/:id` on later saves. MongoDB is the source of truth; the frontend's stored patient ID is only used to address the record on subsequent saves.
 
-Configure the frontend API origin with `VITE_API_BASE_URL` in `Frontend/.env` or `Frontend/.env.local`. Patient data is not saved until the user selects **Save Data**. Prediction history can be persisted by calling the protected `/api/patients/:id/evaluate` endpoint; the current dashboard UI does not yet call that endpoint or load stored assessments.
+The frontend always sends API requests to the same-origin `/api` path. Its Vite proxy and Vercel rewrite must target the same backend deployment so users across devices share accounts and data. Patient data is not saved until the user selects **Save Data**. Prediction history can be persisted by calling the protected `/api/patients/:id/evaluate` endpoint; the current dashboard UI does not yet call that endpoint or load stored assessments.
 
 ## Deploying the API and ML service on Vercel
 
@@ -94,7 +94,7 @@ Configure these Vercel environment variables for the project:
 - `DISEASE_ML_API_URL` only for local or non-Vercel deployments; the Vercel binding takes precedence
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM` if password-reset email is enabled
 
-Deploy `Frontend/` as a separate Vercel project and set its build environment variable `VITE_API_BASE_URL` to this Vercel project URL followed by `/api` (for example, `https://your-project.vercel.app/api`). The standalone `liver_disease` and `lab_ocr` apps are not included in this service config: liver predictions are already served by MLAIM, and the current Express API does not call Lab OCR.
+Deploy `Frontend/` as a separate Vercel project. Its `vercel.json` rewrite forwards `/api/*` to the Railway backend configured for the frontend; do not set `VITE_API_BASE_URL`, which could bypass that shared proxy. If you choose to host the API on this Vercel project instead, update both frontend proxy targets to that API deployment so local and deployed frontends use the same database. The standalone `liver_disease` and `lab_ocr` apps are not included in this service config: liver predictions are already served by MLAIM, and the current Express API does not call Lab OCR.
 
 ## Accessing the app through Cloudflare Tunnel
 
