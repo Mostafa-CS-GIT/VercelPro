@@ -72,7 +72,7 @@ const passwordResetLimiter = rateLimit({
   message: { error: "Too many password reset attempts. Please try again later." },
 });
 const passwordResetResponse = {
-  message: "If an account exists for that email, password reset instructions have been sent.",
+  message: "Password reset instructions have been sent.",
 };
 const passwordResetLifetimeMs = 15 * 60 * 1000;
 
