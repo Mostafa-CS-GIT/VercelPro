@@ -83,7 +83,7 @@ Configure the frontend API origin with `VITE_API_BASE_URL` in `Frontend/.env` or
 
 ## Deploying the API and ML service on Vercel
 
-`Backend/vercel.json` configures one Vercel project with the public Express `app` and an internal FastAPI `mlaim` service. Create a Vercel project for this repository and set its **Root Directory** to `Backend`. The public `/api/*` rewrite targets `app`; MLAIM stays internal and is reached through the `MLAIM_URL` service binding declared on `app`. Do not define `MLAIM_URL` as a project environment variable. The Express app connects to MongoDB on the first API request and reuses the connection across warm invocations.
+`Backend/vercel.json` configures one Vercel project with the public Express `app` and an internal FastAPI `mlaim` service. Create a Vercel project for this repository and set its **Root Directory** to `Backend`. The public `/api/*` rewrite targets `app`; MLAIM stays internal and is reached through the `MLAIM_URL` service binding declared on `app`. Do not define `MLAIM_URL` as a project environment variable. The ML service uses Vercel's automatic Python dependency installation from `MLAIM/requirements.txt`; avoid adding a custom install command, which can prevent bundle optimization. Full training/OCR dependencies are in `MLAIM/training-requirements.txt`, and the service excludes training-only files. The Express app connects to MongoDB on the first API request and reuses the connection across warm invocations.
 
 Configure these Vercel environment variables for the project:
 
