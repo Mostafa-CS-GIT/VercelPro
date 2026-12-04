@@ -35,7 +35,7 @@ lab_ocr_sample.json               # OCR contract example
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r training-requirements.txt
 # OCR also needs the Tesseract binary: https://github.com/UB-Mannheim/tesseract/wiki
 # AI advice needs a key:  cp production/.env.example production/.env  (never commit .env)
 ```

@@ -56,7 +56,9 @@ Backend/
 │       └── risk.test.js          # Risk-route tests
 └── MLAIM/
     ├── procura_ml_api.py         # Shared FastAPI inference service
-    ├── inference-requirements.txt
+    ├── requirements.txt           # Vercel runtime dependency entrypoint
+    ├── inference-requirements.txt # Shared ML API runtime dependencies
+    ├── training-requirements.txt  # Full training, OCR, and development dependencies
     ├── artifacts/                # Packaged trained model bundles
     ├── production/               # Diabetes production inference and lab OCR
     ├── liver_disease/            # Liver disease training and serving project
