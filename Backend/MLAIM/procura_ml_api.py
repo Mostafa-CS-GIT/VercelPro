@@ -13,8 +13,8 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 from Cardio_Packaging import load_model as load_cardio_model
 from Cardio_Packaging import predict_risk as predict_cardio
-from COPD_Packaging import load_model as load_copd_model
-from COPD_Packaging import predict_risk as predict_copd
+from copd_v2.COPD_Packaging import load_model as load_copd_model
+from copd_v2.COPD_Packaging import predict_risk as predict_copd
 from production.predict import load_model as load_diabetes_model
 from production.predict import predict_risk as predict_diabetes
 
@@ -46,7 +46,8 @@ DIABETES_BINARY_FEATURES = {
 DIABETES_INTEGER_FEATURES = DIABETES_BINARY_FEATURES | {
     "GenHlth", "MentHlth", "PhysHlth", "Age", "Education", "Income",
 }
-COPD_INTEGER_FEATURES = {"_AGE80", "SEXVAR", "SMOKDAY2", "EXERANY2", "GENHLTH"}
+COPD_INTEGER_FEATURES = {"_AGE80", "SEXVAR", "SMOKE100", "SMOKDAY2", "EXERANY2", "GENHLTH"}
+COPD_OPTIONAL_FEATURES = {"SMOKE100"}
 
 
 class PredictionRequest(BaseModel):
@@ -106,6 +107,9 @@ def _validate_feature_set(model_type: ModelType, features: dict[str, float]) -> 
     expected = MODEL_FEATURES[model_type]
     missing = sorted(expected - features.keys())
     unexpected = sorted(features.keys() - expected)
+    if model_type == "copd":
+        missing = ["_AGE80"] if "_AGE80" not in features else []
+        unexpected = sorted(features.keys() - expected - COPD_OPTIONAL_FEATURES)
     if missing or unexpected:
         raise HTTPException(
             status_code=422,
@@ -114,7 +118,8 @@ def _validate_feature_set(model_type: ModelType, features: dict[str, float]) -> 
 
     if model_type == "copd":
         non_integer = sorted(
-            name for name in COPD_INTEGER_FEATURES if not features[name].is_integer()
+            name for name in COPD_INTEGER_FEATURES.intersection(features)
+            if not features[name].is_integer()
         )
         if non_integer:
             raise HTTPException(
@@ -167,7 +172,16 @@ def predict(model_type: ModelType, request: PredictionRequest) -> dict[str, Any]
             model_version = prediction["model_version"]
         elif model_type == "copd":
             prediction = predict_copd(features)
-            score = prediction["Risk Score (%)"] / 100
+            risk_score = prediction["Risk Score (%)"]
+            if risk_score is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "message": prediction["recommendation"],
+                        "missing_features": prediction["missing_features"],
+                    },
+                )
+            score = risk_score / 100
             category = prediction["Category"].replace(" Risk", "").lower()
             model_version = str(load_copd_model().get("trained_at", "copd-lightgbm-v1"))
         else:
@@ -184,10 +198,18 @@ def predict(model_type: ModelType, request: PredictionRequest) -> dict[str, Any]
     except (TypeError, ValueError) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
-    return {
+    response = {
         "score": float(score),
         "category": category,
         "model_version": model_version,
         "prediction": prediction,
         "disclaimer": prediction.get("disclaimer", "Screening aid only - not a diagnosis."),
     }
+    if model_type == "copd":
+        response.update({
+            "score_type": prediction["score_type"],
+            "is_clinically_calibrated": prediction["is_clinically_calibrated"],
+            "calibration_cohort_prevalence": prediction["calibration_cohort_prevalence"],
+            "relative_to_average": prediction.get("relative_to_average"),
+        })
+    return response

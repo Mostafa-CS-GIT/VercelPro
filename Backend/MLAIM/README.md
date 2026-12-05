@@ -103,3 +103,29 @@ predict_from_lab_json([
 - Future diseases: add alias groups in `lab_adapter.py` + new model heads;
   `experiments/` stays as the audit trail.
 
+## Shared COPD and Liver inference
+
+The deployed multi-model FastAPI entry point is `procura_ml_api.py` (port 8001).
+It now loads the versioned COPD model from `copd_v2/` and the updated Liver
+predictor from `liver_disease/src/`. The COPD artifact and its preprocessing
+metadata are stored together under `copd_v2/artifacts/`; inference fails
+explicitly if that artifact is missing and never trains inside a request.
+
+COPD's calibrated estimate applies to self-reported COPD in the U.S. BRFSS
+cohort (about 8.1% prevalence). The API returns `relative_to_average`, and the
+dashboard presents that multiple rather than a personal diagnosis probability.
+The Liver value is an uncalibrated ILPD model score from a referral cohort with
+about 71% positive cases; it is displayed on a 0–100 model-score scale, not as
+a percentage chance of disease. Neither model is a clinical diagnosis.
+
+Run the shared API from `Backend/MLAIM` with `uvicorn procura_ml_api:app
+--host 0.0.0.0 --port 8001`. Focused checks:
+
+```powershell
+python -m pytest tests\test_procura_ml_api.py liver_disease\tests -q
+```
+
+The shared ML service still needs direct endpoint authentication before it is
+exposed publicly; the authenticated Express application is the intended
+patient-facing entry point in the meantime.
+

@@ -50,7 +50,7 @@ The Cardiovascular, Heart, COPD, Diabetes, and Liver `/evaluate` requests call t
 
 For local development, install `Backend/MLAIM/inference-requirements.txt`, then run the shared service from `Backend/MLAIM` with `uvicorn procura_ml_api:app --host 127.0.0.1 --port 8001`. The backend defaults to `DISEASE_ML_API_URL=http://localhost:8001`; no separate Liver service or Liver API key is needed for ProCura.
 
-The Cardiovascular and COPD model artifacts are packaged in `Backend/MLAIM/artifacts`. If regenerating them, run `python Cardio_Packaging.py` and `python COPD_Packaging.py` from `Backend/MLAIM` before building the ML service. The Diabetes artifact is already packaged there.
+The Cardiovascular and Diabetes model artifacts are packaged in `Backend/MLAIM/artifacts`. The active COPD model and its artifact are in `Backend/MLAIM/copd_v2/`; the shared ML API loads that versioned package.
 
 Save the patient's input values first; `/evaluate` reads the saved record. Evaluate one disease with a string as before, or request several in one call by passing a unique array of disease types:
 
@@ -62,7 +62,7 @@ Save the patient's input values first; `/evaluate` reads the saved record. Evalu
 
 Array requests return a `results` list containing each completed assessment and an `errors` list for any disease that could not be evaluated. Successful assessments are saved even when another requested disease fails; a partial result uses HTTP `207`. A single-string request keeps its original response format. Each result includes the model version and its model-specific prediction details.
 
-Every successful evaluation is also saved as a separate MongoDB document with patient and owner references, the inputs used for that run, prediction output, risk assessment, and timestamp. MongoDB creates the disease-specific collection on its first successful prediction:
+Every successful evaluation is also saved as a separate MongoDB document with patient and owner references, a patient-name snapshot, the inputs used for that run, prediction output, risk assessment, and timestamp. MongoDB creates the disease-specific collection on its first successful prediction:
 
 | Evaluation type | MongoDB collection |
 |---|---|
@@ -79,7 +79,9 @@ The React sign-in and sign-up pages call the API and receive a JWT after success
 
 The profile page reads the authenticated user through `GET /api/auth/me`, and profile edits are saved through `PUT /api/auth/me`. The patient-info form saves general health measurements and disease-specific inputs to `POST /api/patients` on the first save, then updates that same owner-linked record with `PUT /api/patients/:id` on later saves. MongoDB is the source of truth; the frontend's stored patient ID is only used to address the record on subsequent saves.
 
-The frontend always sends API requests to the same-origin `/api` path. Its Vite proxy and Vercel rewrite must target the same backend deployment so users across devices share accounts and data. Patient data is not saved until the user selects **Save Data**. Prediction history can be persisted by calling the protected `/api/patients/:id/evaluate` endpoint; the current dashboard UI does not yet call that endpoint or load stored assessments.
+The frontend always sends API requests to the same-origin `/api` path. Its Vite proxy and Vercel rewrite must target the same backend deployment so users across devices share accounts and data. Patient data is not saved until the user selects **Save Data**. Saving patient data triggers the protected `/api/patients/:id/evaluate` endpoint, which persists model assessments; disease prediction records also store a patient-name snapshot for easier collection-table viewing.
+
+After deploying the patient-name field, backfill existing prediction records from their linked patient documents by running `npm run backfill:prediction-patient-names` from `Backend/`. The command only fills missing names and falls back to `patientId` when the related patient has no recorded name.
 
 ## Deploying the API and ML service on Vercel
 
