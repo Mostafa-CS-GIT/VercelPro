@@ -12,14 +12,26 @@ const router = Router();
 const credentialsSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
   email: z.email().transform((value) => value.toLowerCase()),
-  password: z.string().min(12).max(128),
+  password: z.string().min(8).max(128),
 });
+const adultDateOfBirthSchema = z.coerce.date().refine((dateOfBirth) => {
+  const today = new Date();
+  let age = today.getUTCFullYear() - dateOfBirth.getUTCFullYear();
+  if (
+    today.getUTCMonth() < dateOfBirth.getUTCMonth() ||
+    (today.getUTCMonth() === dateOfBirth.getUTCMonth() &&
+      today.getUTCDate() < dateOfBirth.getUTCDate())
+  ) {
+    age -= 1;
+  }
+  return age >= 18 && age <= 120;
+}, "You must be between 18 and 120 years old.");
 export const registrationSchema = credentialsSchema.extend({
   name: z.string().trim().min(2).max(100),
   profile: z.object({
-    dateOfBirth: z.coerce.date().optional(),
-    gender: z.enum(["Female", "Male", "female", "male"]).optional(),
-  }).optional(),
+    dateOfBirth: adultDateOfBirthSchema,
+    gender: z.enum(["Female", "Male", "female", "male"]),
+  }),
 });
 
 const profileImagePrefix = "data:image/jpeg;base64,";
@@ -37,7 +49,7 @@ export const profileUpdateSchema = z.object({
   profile: z.object({
     city: z.string().trim().max(100).optional(),
     country: z.string().trim().max(100).optional(),
-    dateOfBirth: z.coerce.date().optional(),
+    dateOfBirth: adultDateOfBirthSchema.optional(),
     gender: z.enum(["Female", "Male"]).optional(),
     heightCm: z.coerce.number().min(50).max(300).optional(),
     weightKg: z.coerce.number().min(5).max(500).optional(),

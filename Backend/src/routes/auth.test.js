@@ -9,6 +9,15 @@ import {
 } from "./auth.js";
 import User from "../models/User.js";
 
+function dateOfBirthAtAge(age, daysAfterBirthday = 0) {
+  const today = new Date();
+  const year = today.getUTCFullYear() - age;
+  const month = today.getUTCMonth();
+  const lastDayOfMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const day = Math.min(today.getUTCDate(), lastDayOfMonth);
+  return new Date(Date.UTC(year, month, day + daysAfterBirthday));
+}
+
 test("registration accepts and normalizes signup profile fields", () => {
   const result = registrationSchema.safeParse({
     name: "Test User",
@@ -24,6 +33,40 @@ test("registration accepts and normalizes signup profile fields", () => {
   assert.equal(result.data.email, "test@example.com");
   assert.equal(result.data.profile.dateOfBirth.toISOString(), "2000-01-02T00:00:00.000Z");
   assert.equal(result.data.profile.gender, "Female");
+});
+
+test("registration requires an adult date of birth", () => {
+  const underage = registrationSchema.safeParse({
+    name: "Test User",
+    email: "underage@example.com",
+    password: "a-very-secure-password",
+    profile: {
+      dateOfBirth: new Date(),
+      gender: "Female",
+    },
+  });
+  const missingDateOfBirth = registrationSchema.safeParse({
+    name: "Test User",
+    email: "missing-dob@example.com",
+    password: "a-very-secure-password",
+    profile: { gender: "Female" },
+  });
+
+  assert.equal(underage.success, false);
+  assert.equal(missingDateOfBirth.success, false);
+  assert.ok(underage.error.issues.some((issue) => issue.message.includes("18")));
+});
+
+test("registration accepts a user on their eighteenth birthday and rejects the day after", () => {
+  const registration = (dateOfBirth) => registrationSchema.safeParse({
+    name: "Test User",
+    email: "boundary@example.com",
+    password: "a-very-secure-password",
+    profile: { dateOfBirth, gender: "Female" },
+  });
+
+  assert.equal(registration(dateOfBirthAtAge(18)).success, true);
+  assert.equal(registration(dateOfBirthAtAge(18, 1)).success, false);
 });
 
 test("registration rejects invalid profile gender values", () => {
@@ -42,6 +85,10 @@ test("registration ignores a caller-supplied privileged role", () => {
     name: "Test User",
     email: "test@example.com",
     password: "a-very-secure-password",
+    profile: {
+      dateOfBirth: "2000-01-02",
+      gender: "Female",
+    },
     role: "admin",
   });
 
@@ -105,4 +152,17 @@ test("profile updates reject unsupported or oversized profile images", () => {
 
   assert.equal(unsupported.success, false);
   assert.equal(oversized.success, false);
+});
+
+test("profile updates reject underage birth dates but accept adult dates", () => {
+  const underage = profileUpdateSchema.safeParse({
+    profile: { dateOfBirth: dateOfBirthAtAge(18, 1) },
+  });
+  const adult = profileUpdateSchema.safeParse({
+    profile: { dateOfBirth: dateOfBirthAtAge(18) },
+  });
+
+  assert.equal(underage.success, false);
+  assert.equal(adult.success, true);
+  assert.ok(underage.error.issues.some((issue) => issue.message.includes("18")));
 });
