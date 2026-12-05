@@ -66,7 +66,7 @@ export const forgotPasswordSchema = z.object({
 });
 export const resetPasswordSchema = z.object({
   token: z.string().regex(/^[a-f0-9]{64}$/),
-  password: z.string().min(12).max(128),
+  password: z.string().min(8).max(128),
 });
 
 const passwordResetRequestLimiter = rateLimit({
