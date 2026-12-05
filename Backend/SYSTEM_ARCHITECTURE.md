@@ -59,12 +59,13 @@ Backend/
     ├── requirements.txt           # Vercel runtime dependency entrypoint
     ├── inference-requirements.txt # Shared ML API runtime dependencies
     ├── training-requirements.txt  # Full training, OCR, and development dependencies
-    ├── artifacts/                # Packaged trained model bundles
+    ├── artifacts/                # Packaged Cardiovascular and Diabetes model bundles
+    ├── copd_v2/                   # Active versioned COPD inference package and artifact
     ├── production/               # Diabetes production inference and lab OCR
     ├── liver_disease/            # Liver disease training and serving project
     ├── tests/                    # Disease inference API tests
     ├── Cardio_*                  # Cardiovascular experiments and packaging
-    ├── COPD_*                    # COPD experiments and packaging
+    ├── COPD_*                    # Legacy COPD experiments and training helpers
     ├── *_main.py                 # Model training/experimentation entry points
     └── experiments/              # Shared experimental code
 ```

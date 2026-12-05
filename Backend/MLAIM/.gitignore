@@ -27,9 +27,9 @@ experiments/catboost_info/
 *.joblib
 artifacts/*
 !artifacts/cardio_risk_model.joblib
-!artifacts/copd_risk_model.joblib
 !artifacts/copd_cleaning.json
 !artifacts/diabetes_risk_model.joblib
+!copd_v2/artifacts/copd_risk_model.joblib
 liver_disease/artifacts/*
 !liver_disease/artifacts/models/
 liver_disease/artifacts/models/*

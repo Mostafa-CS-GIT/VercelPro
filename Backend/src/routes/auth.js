@@ -11,7 +11,7 @@ import { isPasswordResetEmailConfigured, sendPasswordResetEmail } from "../servi
 const router = Router();
 const credentialsSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
-  email: z.email().transform((value) => value.toLowerCase()),
+  email: z.string().trim().email().transform((value) => value.toLowerCase()),
   password: z.string().min(12).max(128),
 });
 export const registrationSchema = credentialsSchema.extend({
@@ -72,12 +72,19 @@ const passwordResetLimiter = rateLimit({
   message: { error: "Too many password reset attempts. Please try again later." },
 });
 const passwordResetResponse = {
-  message: "If an account exists for that email, password reset instructions have been sent.",
+  message: "Password reset instructions have been sent.",
 };
 const passwordResetLifetimeMs = 15 * 60 * 1000;
 
 export function hashPasswordResetToken(token) {
   return createHash("sha256").update(token).digest("hex");
+}
+
+export async function findUserWithMatchingPassword(users, password) {
+  for (const user of users) {
+    if (await user.verifyPassword(password)) return user;
+  }
+  return null;
 }
 
 function signToken(user) {
@@ -112,8 +119,9 @@ router.post("/register", async (req, res, next) => {
 router.post("/login", async (req, res, next) => {
   try {
     const data = credentialsSchema.omit({ name: true }).parse(req.body);
-    const user = await User.findOne({ email: data.email }).select("+passwordHash");
-    if (!user || !(await user.verifyPassword(data.password))) {
+    const users = await User.find({ email: data.email }).select("+passwordHash");
+    const user = await findUserWithMatchingPassword(users, data.password);
+    if (!user) {
       return res.status(401).json({ error: "Invalid email or password" });
     }
     return res.json({

@@ -1,6 +1,8 @@
 from fastapi.testclient import TestClient
+import pytest
 
 import procura_ml_api
+from copd_v2.COPD_Packaging import predict_risk as predict_copd
 
 
 def test_predict_endpoint_runs_each_packaged_model():
@@ -60,6 +62,11 @@ def test_predict_endpoint_runs_each_packaged_model():
             assert result["category"] in {"low", "moderate", "high"}
             assert result["model_version"]
             assert result["prediction"]
+            if model_type == "copd":
+                assert result["score_type"] == "brfss_self_reported_copd_probability"
+                assert result["is_clinically_calibrated"] is False
+                assert 0 < result["calibration_cohort_prevalence"] < 0.2
+                assert result["relative_to_average"] > 0
 
 
 def test_liver_prediction_uses_the_integrated_service():
@@ -82,8 +89,45 @@ def test_liver_prediction_uses_the_integrated_service():
     assert response.status_code == 200
     result = response.json()
     assert 0 <= result["probability"] <= 1
+    assert result["model_score"] == result["probability"]
+    assert result["score_type"] == "uncalibrated_ilpd_model_score"
+    assert result["is_clinically_calibrated"] is False
+    assert result["training_cohort_prevalence"] > 0.7
+    assert result["prevalence_note"]
     assert result["risk_category"] in {"Low", "Moderate", "High"}
     assert result["model_version"]
+
+
+def test_copd_model_accepts_two_missing_survey_features():
+    features = {
+        "_AGE80": 68,
+        "SEXVAR": 1,
+        "BMI": 24,
+        "GENHLTH": 5,
+    }
+
+    with TestClient(procura_ml_api.app) as client:
+        response = client.post("/predict/copd", json={"features": features})
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["prediction"]["missing_features"] == ["SMOKDAY2", "EXERANY2"]
+    assert result["relative_to_average"] > 0
+
+
+def test_copd_model_returns_no_score_when_more_than_two_features_are_missing():
+    features = {"_AGE80": 68, "SEXVAR": 1, "BMI": 24}
+
+    with TestClient(procura_ml_api.app) as client:
+        response = client.post("/predict/copd", json={"features": features})
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["missing_features"] == ["SMOKDAY2", "EXERANY2", "GENHLTH"]
+
+
+def test_copd_inference_does_not_train_when_artifact_is_missing(tmp_path):
+    with pytest.raises(FileNotFoundError, match="Train and package the model"):
+        predict_copd({"_AGE80": 68}, model_path=tmp_path / "missing.joblib")
 
 
 def test_predict_endpoint_reports_missing_model_features():
