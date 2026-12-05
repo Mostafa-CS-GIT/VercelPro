@@ -27,6 +27,11 @@ test("liver evaluations use the shared ML service and endpoint", async () => {
       json: async () => ({
         prediction_id: "prediction-1",
         probability: 0.25,
+        model_score: 0.25,
+        score_type: "uncalibrated_ilpd_model_score",
+        is_clinically_calibrated: false,
+        training_cohort_prevalence: 0.7127,
+        prevalence_note: "ILPD is a high-prevalence referral cohort.",
         prediction_label: "No Liver Disease",
         risk_category: "Low",
         decision_threshold: 0.57,
@@ -59,6 +64,8 @@ test("liver evaluations use the shared ML service and endpoint", async () => {
     const result = await evaluateDisease(patient, "liver");
     assert.equal(result.assessment.type, "liver");
     assert.equal(result.assessment.modelVersion, "liver-model-v1");
+    assert.equal(result.assessment.scoreType, "uncalibrated_ilpd_model_score");
+    assert.equal(result.assessment.isClinicallyCalibrated, false);
   } finally {
     global.fetch = originalFetch;
   }
@@ -80,6 +87,10 @@ test("disease evaluations call their packaged model endpoint with saved namespac
         score: 0.2,
         category: "moderate",
         model_version: "test-model-v1",
+        score_type: "brfss_self_reported_copd_probability",
+        is_clinically_calibrated: false,
+        calibration_cohort_prevalence: 0.081,
+        relative_to_average: 2.5,
         prediction: { risk_score: 0.2 },
         disclaimer: "Screening aid only.",
       }),
@@ -115,6 +126,7 @@ test("disease evaluations call their packaged model endpoint with saved namespac
   assert.equal(calls[2].url.endsWith("/predict/diabetes"), true);
   assert.equal(calls[3].url.endsWith("/predict/copd"), true);
   assert.equal(calls[0].body.features.age, 1);
+  assert.equal(calls[3].body.features.SEXVAR, 1);
 });
 
 test("cardiovascular evaluation falls back to the authenticated user's profile", async () => {
@@ -309,6 +321,72 @@ test("COPD evaluation derives age and sex codes from the account profile", async
 
   assert.equal(requestBody.features._AGE80, 40);
   assert.equal(requestBody.features.SEXVAR, 1);
+});
+
+test("COPD evaluation uses safe profile fallbacks and leaves supported survey fields for model imputation", async () => {
+  const originalFetch = global.fetch;
+  let requestBody;
+  global.fetch = async (_url, options) => {
+    requestBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      json: async () => ({
+        score: 0.2,
+        category: "moderate",
+        model_version: "test-model-v1",
+        score_type: "brfss_self_reported_copd_probability",
+        is_clinically_calibrated: false,
+        calibration_cohort_prevalence: 0.081,
+        relative_to_average: 2.5,
+        prediction: { missing_features: ["EXERANY2", "GENHLTH"] },
+        disclaimer: "Screening aid only.",
+      }),
+    };
+  };
+
+  const patient = {
+    demographics: {},
+    clinical: { smokingStatus: "never", labValues: new Map() },
+  };
+  const profile = {
+    dateOfBirth: new Date(Date.UTC(new Date().getUTCFullYear() - 40, 0, 1)),
+    gender: "Female",
+    heightCm: 160,
+    weightKg: 64,
+  };
+
+  try {
+    const result = await evaluateDiseaseModel(patient, "copd", profile);
+    assert.equal(result.assessment.relativeToAverage, 2.5);
+    assert.equal(result.assessment.scoreType, "brfss_self_reported_copd_probability");
+    assert.equal(result.assessment.calibrationCohortPrevalence, 0.081);
+    assert.deepEqual(result.assessment.imputedFeatures, ["EXERANY2", "GENHLTH"]);
+  } finally {
+    global.fetch = originalFetch;
+  }
+
+  assert.equal(requestBody.features._AGE80, 40);
+  assert.equal(requestBody.features.SEXVAR, 2);
+  assert.ok(Math.abs(requestBody.features.BMI - 25) < 1e-10);
+  assert.equal(requestBody.features.SMOKDAY2, 0);
+  assert.equal("EXERANY2" in requestBody.features, false);
+  assert.equal("GENHLTH" in requestBody.features, false);
+});
+
+test("COPD evaluation rejects more than two missing non-age survey inputs", async () => {
+  const patient = {
+    demographics: {},
+    clinical: { smokingStatus: "unknown", labValues: new Map() },
+  };
+  const profile = {
+    dateOfBirth: new Date(Date.UTC(new Date().getUTCFullYear() - 40, 0, 1)),
+    gender: "Female",
+  };
+
+  await assert.rejects(
+    evaluateDiseaseModel(patient, "copd", profile),
+    { message: "COPD screening requires age and no more than two other survey inputs" },
+  );
 });
 
 test("COPD age is capped at the model's 80-plus value", async () => {

@@ -23,6 +23,11 @@ export const evaluationSchema = z.object({
 const liverPredictionSchema = z.object({
   prediction_id: z.string(),
   probability: z.number().min(0).max(1),
+  model_score: z.number().min(0).max(1),
+  score_type: z.string().min(1),
+  is_clinically_calibrated: z.boolean(),
+  training_cohort_prevalence: z.number().min(0).max(1),
+  prevalence_note: z.string(),
   prediction_label: z.string(),
   risk_category: z.enum(["Low", "Moderate", "High"]),
   decision_threshold: z.number().min(0).max(1),
@@ -33,6 +38,11 @@ const diseaseModelPredictionSchema = z.object({
   score: z.number().min(0).max(1),
   category: z.enum(["low", "moderate", "high"]),
   model_version: z.string(),
+  score_type: z.string().optional(),
+  is_clinically_calibrated: z.boolean().optional(),
+  training_cohort_prevalence: z.number().min(0).max(1).optional(),
+  calibration_cohort_prevalence: z.number().min(0).max(1).optional(),
+  relative_to_average: z.number().nonnegative().optional(),
   prediction: z.record(z.string(), z.unknown()),
   disclaimer: z.string(),
 });
@@ -93,6 +103,28 @@ function getProfileModelFeature(patient, profile, name) {
     const gender = String(profile?.gender ?? patient.demographics?.sex ?? "").toLowerCase();
     if (gender === "female") return 0;
     if (gender === "male") return 1;
+    return undefined;
+  }
+
+  if (name === "BMI") {
+    const bmi = patient.vitals?.bmi;
+    if (bmi !== undefined && bmi !== null && Number.isFinite(Number(bmi))) {
+      return Number(bmi);
+    }
+    const heightCm = Number(profile?.heightCm);
+    const weightKg = Number(profile?.weightKg);
+    if (heightCm > 0 && weightKg > 0) {
+      return weightKg / ((heightCm / 100) ** 2);
+    }
+    return undefined;
+  }
+
+  if (name === "SMOKDAY2") {
+    const smokingStatus = String(
+      patient.clinical?.smokingStatus ?? profile?.smokingStatus ?? "",
+    ).toLowerCase();
+    if (smokingStatus === "never") return 0;
+    if (smokingStatus === "former") return 3;
     return undefined;
   }
 
@@ -165,7 +197,19 @@ export async function evaluateDiseaseModel(patient, type, profile = {}) {
   }
 
   if (missingFeatures.length > 0) {
-    throw new EvaluationError(422, `Missing ${type} model inputs`, missingFeatures);
+    const requiredMissingFeatures = type === "copd"
+      ? missingFeatures.filter((name) => name === "_AGE80")
+      : missingFeatures;
+    if (requiredMissingFeatures.length > 0) {
+      throw new EvaluationError(422, `Missing ${type} model inputs`, requiredMissingFeatures);
+    }
+    if (type === "copd" && missingFeatures.length > 2) {
+      throw new EvaluationError(
+        422,
+        "COPD screening requires age and no more than two other survey inputs",
+        missingFeatures,
+      );
+    }
   }
   if (invalidFeatures.length > 0) {
     throw new EvaluationError(422, `Invalid ${type} model inputs`, invalidFeatures);
@@ -208,6 +252,22 @@ export async function evaluateDiseaseModel(patient, type, profile = {}) {
       score: prediction.score,
       category: prediction.category,
       modelVersion: prediction.model_version,
+      ...(prediction.score_type ? { scoreType: prediction.score_type } : {}),
+      ...(prediction.is_clinically_calibrated !== undefined
+        ? { isClinicallyCalibrated: prediction.is_clinically_calibrated }
+        : {}),
+      ...(prediction.training_cohort_prevalence !== undefined
+        ? { trainingCohortPrevalence: prediction.training_cohort_prevalence }
+        : {}),
+      ...(prediction.calibration_cohort_prevalence !== undefined
+        ? { calibrationCohortPrevalence: prediction.calibration_cohort_prevalence }
+        : {}),
+      ...(prediction.relative_to_average !== undefined
+        ? { relativeToAverage: prediction.relative_to_average }
+        : {}),
+      ...(Array.isArray(prediction.prediction?.missing_features)
+        ? { imputedFeatures: prediction.prediction.missing_features }
+        : {}),
     },
     inputs: features,
     prediction: prediction.prediction,
@@ -291,9 +351,12 @@ export async function evaluateDisease(patient, type, profile) {
     return {
       assessment: {
         type,
-        score: prediction.probability,
+        score: prediction.model_score,
         category: prediction.risk_category.toLowerCase(),
         modelVersion: prediction.model_version,
+        scoreType: prediction.score_type,
+        isClinicallyCalibrated: prediction.is_clinically_calibrated,
+        trainingCohortPrevalence: prediction.training_cohort_prevalence,
         predictionId: prediction.prediction_id,
         predictionLabel: prediction.prediction_label,
         decisionThreshold: prediction.decision_threshold,
