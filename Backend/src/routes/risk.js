@@ -3,7 +3,10 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import Patient from "../models/Patient.js";
 import User from "../models/User.js";
-import { saveDiseasePrediction } from "../models/DiseasePrediction.js";
+import {
+  diseasePredictionModels,
+  saveDiseasePrediction,
+} from "../models/DiseasePrediction.js";
 import { requireAuth } from "../middleware/auth.js";
 import { diseaseMlApiBaseUrl } from "../config/env.js";
 
@@ -156,6 +159,47 @@ function getProfileModelFeature(patient, profile, name) {
   }
   return undefined;
 }
+
+export function mapStoredPredictionsToAssessments(predictions, diseaseType) {
+  return predictions.map(({ assessment, createdAt }) => ({
+    type: diseaseType,
+    score: assessment?.score,
+    category: assessment?.category,
+    evaluatedAt: assessment?.evaluatedAt ?? createdAt,
+    modelVersion: assessment?.modelVersion,
+    relativeToAverage: assessment?.relativeToAverage,
+    imputedFeatures: assessment?.imputedFeatures ?? [],
+  }));
+}
+
+router.get("/patients/:id/predictions/:type", async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: "Invalid patient ID" });
+    }
+    const parsedType = diseaseTypeSchema.safeParse(req.params.type);
+    if (!parsedType.success) {
+      return res.status(400).json({ error: "Unsupported disease type" });
+    }
+
+    const diseaseType = parsedType.data;
+    const predictions = await diseasePredictionModels[diseaseType]
+      .find({
+        owner: req.user.sub,
+        patient: req.params.id,
+        diseaseType,
+      })
+      .sort({ createdAt: 1 })
+      .select({ assessment: 1, createdAt: 1, _id: 0 })
+      .lean();
+
+    return res.json({
+      predictions: mapStoredPredictionsToAssessments(predictions, diseaseType),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
 
 export async function evaluateDiseaseModel(patient, type, profile = {}) {
   const labValues = patient.clinical?.labValues ?? {};

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { evaluationSchema, evaluateDisease, evaluateDiseaseModel } from "./risk.js";
+import {
+  evaluationSchema,
+  evaluateDisease,
+  evaluateDiseaseModel,
+  mapStoredPredictionsToAssessments,
+} from "./risk.js";
 
 test("evaluation accepts multiple unique disease types", () => {
   const parsed = evaluationSchema.safeParse({
@@ -15,6 +20,34 @@ test("evaluation still accepts one disease and rejects invalid arrays", () => {
   assert.equal(evaluationSchema.safeParse({ type: [] }).success, false);
   assert.equal(evaluationSchema.safeParse({ type: ["copd", "copd"] }).success, false);
   assert.equal(evaluationSchema.safeParse({ type: ["unknown"] }).success, false);
+});
+
+test("stored disease predictions map to graph assessment fields", () => {
+  const evaluatedAt = new Date("2026-12-05T00:00:00.000Z");
+  const assessments = mapStoredPredictionsToAssessments(
+    [{
+      assessment: {
+        score: 0.2,
+        category: "moderate",
+        evaluatedAt,
+        modelVersion: "copd-v2",
+        relativeToAverage: 2.5,
+        imputedFeatures: ["GENHLTH"],
+      },
+      createdAt: new Date("2026-12-04T00:00:00.000Z"),
+    }],
+    "copd",
+  );
+
+  assert.deepEqual(assessments, [{
+    type: "copd",
+    score: 0.2,
+    category: "moderate",
+    evaluatedAt,
+    modelVersion: "copd-v2",
+    relativeToAverage: 2.5,
+    imputedFeatures: ["GENHLTH"],
+  }]);
 });
 
 test("liver evaluations use the shared ML service and endpoint", async () => {
