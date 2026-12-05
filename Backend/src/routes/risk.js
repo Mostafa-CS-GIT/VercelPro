@@ -8,7 +8,7 @@ import {
   saveDiseasePrediction,
 } from "../models/DiseasePrediction.js";
 import { requireAuth } from "../middleware/auth.js";
-import { diseaseMlApiBaseUrl } from "../config/env.js";
+import { diseaseMlApiBaseUrl, env } from "../config/env.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -24,19 +24,25 @@ export const evaluationSchema = z.object({
   ]),
 });
 const liverPredictionSchema = z.object({
-  prediction_id: z.string(),
+  prediction_id: z.string().optional(),
+  prediction: z.union([z.literal(1), z.literal(2)]).optional(),
   probability: z.number().min(0).max(1),
-  model_score: z.number().min(0).max(1),
-  score_type: z.string().min(1),
-  is_clinically_calibrated: z.boolean(),
-  training_cohort_prevalence: z.number().min(0).max(1),
-  prevalence_note: z.string(),
-  prediction_label: z.string(),
+  model_score: z.number().min(0).max(1).optional(),
+  score_type: z.string().min(1).optional(),
+  is_clinically_calibrated: z.boolean().optional(),
+  training_cohort_prevalence: z.number().min(0).max(1).optional(),
+  prevalence_note: z.string().optional(),
+  prediction_label: z.string().optional(),
   risk_category: z.enum(["Low", "Moderate", "High"]),
-  decision_threshold: z.number().min(0).max(1),
+  decision_threshold: z.number().min(0).max(1).optional(),
   model_version: z.string(),
   disclaimer: z.string(),
-});
+}).transform((prediction) => ({
+  ...prediction,
+  model_score: prediction.model_score ?? prediction.probability,
+  score_type: prediction.score_type ?? "uncalibrated_ilpd_model_score",
+  is_clinically_calibrated: prediction.is_clinically_calibrated ?? false,
+}));
 const diseaseModelPredictionSchema = z.object({
   score: z.number().min(0).max(1),
   category: z.enum(["low", "moderate", "high"]),
@@ -160,6 +166,17 @@ function getProfileModelFeature(patient, profile, name) {
   return undefined;
 }
 
+function getMlApiHeaders() {
+  const apiKey = env.ML_API_KEY.trim();
+  if (!apiKey) {
+    throw new EvaluationError(503, "Prediction service authentication is not configured");
+  }
+  return {
+    "Content-Type": "application/json",
+    "X-API-Key": apiKey,
+  };
+}
+
 export function mapStoredPredictionsToAssessments(predictions, diseaseType) {
   return predictions.map(({ assessment, createdAt }) => ({
     type: diseaseType,
@@ -260,11 +277,12 @@ export async function evaluateDiseaseModel(patient, type, profile = {}) {
   }
 
   const modelType = type === "heart" ? "cardiovascular" : type;
+  const headers = getMlApiHeaders();
   let mlResponse;
   try {
     mlResponse = await fetch(`${diseaseMlApiBaseUrl()}/predict/${modelType}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ features }),
     });
   } catch (error) {
@@ -362,11 +380,12 @@ export async function evaluateDisease(patient, type, profile) {
       throw new EvaluationError(422, "Liver screening requires a patient age between 1 and 120 years");
     }
 
+    const headers = getMlApiHeaders();
     let mlResponse;
     try {
       mlResponse = await fetch(`${diseaseMlApiBaseUrl()}/predict/liver`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ age, gender: normalizedGender === "male" ? "Male" : "Female", ...features }),
       });
     } catch (error) {
@@ -389,7 +408,14 @@ export async function evaluateDisease(patient, type, profile) {
     }
     const predictionResult = liverPredictionSchema.safeParse(rawPrediction);
     if (!predictionResult.success) {
-      throw new EvaluationError(502, "Liver ML service returned an unsupported prediction response");
+      const details = predictionResult.error.issues.map((issue) =>
+        `${issue.path.join(".") || "response"}: ${issue.message}`
+      );
+      throw new EvaluationError(
+        502,
+        "Liver ML service returned an unsupported prediction response",
+        details,
+      );
     }
     const prediction = predictionResult.data;
     return {

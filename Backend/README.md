@@ -47,8 +47,10 @@ FRONTEND_URL=http://localhost:5173
 For Gmail, use an App Password, not your normal account password. For a deployed or tunneled frontend, set `FRONTEND_URL` to the URL users open. Until SMTP is configured, password-reset requests return an explicit configuration error. The forgot-password response is otherwise intentionally generic so it does not disclose whether an email is registered. Restart the backend after setting these values.
 
 The Cardiovascular, Heart, COPD, Diabetes, and Liver `/evaluate` requests call the shared `MLAIM/procura_ml_api.py` service on port `8001`. Heart uses the Cardiovascular model and input schema; it is not a separate model. General requests remain rule-based. These results are screening support, not medical diagnoses.
+Cardiovascular/Heart scores are uncalibrated model scores from a near-balanced training cohort (~49.5% positive), not personal disease probabilities; the dashboard labels them as relative model scores. Diabetes predictions target self-reported diagnosed diabetes, with BRFSS prediabetes grouped alongside no reported diabetes; low scores do not rule out prediabetes.
 
 For local development, install `Backend/MLAIM/inference-requirements.txt`, then run the shared service from `Backend/MLAIM` with `uvicorn procura_ml_api:app --host 127.0.0.1 --port 8001`. The backend defaults to `DISEASE_ML_API_URL=http://localhost:8001`; no separate Liver service or Liver API key is needed for ProCura.
+Set the same long random `ML_API_KEY` in the Express backend environment and in the environment that starts the shared FastAPI service. The backend sends it as `X-API-Key`; prediction routes reject unauthenticated requests. Do not commit the key.
 
 The Cardiovascular and Diabetes model artifacts are packaged in `Backend/MLAIM/artifacts`. The active COPD model and its artifact are in `Backend/MLAIM/copd_v2/`; the shared ML API loads that versioned package.
 
@@ -91,6 +93,7 @@ Configure these Vercel environment variables for the project:
 
 - `MONGO_URI` and optionally `MONGO_DB`
 - `JWT_SECRET` (at least 32 characters) and optionally `JWT_EXPIRES_IN`
+- `ML_API_KEY` (the same secret for the Express app and internal MLAIM service)
 - `CORS_ORIGIN` set to the deployed frontend origin
 - `FRONTEND_URL` set to the deployed frontend URL (used for password-reset links)
 - `DISEASE_ML_API_URL` only for local or non-Vercel deployments; the Vercel binding takes precedence
@@ -171,6 +174,8 @@ The CDC/BRFSS diabetes model expects these 21 features. `Diabetes_012` is the da
 | `Age` | Age band: `1` = 18–24, `2` = 25–29, then increasing age bands through `13` = 80+. |
 | `Education` | Education category, `1–6`. |
 | `Income` | Income category, `1–8`. |
+
+`HighBP` and `HighChol` are BRFSS self-reported history fields (“ever told by a doctor”), not thresholds derived from a single blood-pressure or cholesterol result. The lab adapter leaves them missing unless explicit survey responses are supplied. A measured cholesterol panel can establish `CholCheck`, but not `HighChol`.
 
 ### Heart
 

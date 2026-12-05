@@ -46,7 +46,7 @@ pip install -r training-requirements.txt
 # (re)train — LightGBM on full + lab-masked copies, calibrate, package
 python -m production.train_final
 
-# end-to-end from OCR JSON or a PDF/image report (add --advice for AI advice)
+# end-to-end from OCR JSON or a PDF/image report (advice stays local unless consent is explicit)
 python -m production.pipeline --json lab_ocr_sample.json --advice --lang ar
 python -m production.pipeline --file report.pdf
 
@@ -86,17 +86,23 @@ predict_from_lab_json([
   signals (HbA1c / glucose) with diagnostic safety alerts.
 - **Bridge (`production.integrations`)** — lets the OCR predictor call the calibrated,
   NaN-tolerant production bundle instead of a plain estimator, incorporating glycemic safety overrides.
-- **Advisor (`production.advisor`)** — AI advice (Anthropic Claude, Google Gemini, or OpenAI)
-  in English/Arabic, with a rule-based fallback so the app never breaks. It contextualizes risk scores,
-  laboratory findings (`lab_signals`), and clinical alerts while preserving privacy.
+- **Advisor (`production.advisor`)** — optional AI advice (Anthropic Claude, Google Gemini, or OpenAI)
+  in English/Arabic, with a rule-based fallback so the app never breaks. External calls require
+  `consent_given=True`; without explicit consent, advice remains local. The advisor contextualizes
+  risk scores, laboratory findings (`lab_signals`), and clinical alerts.
 
 ## Model notes
 
 - Missing-robust: survey-only fields may be `NaN`; LightGBM handles them natively
-  (trained with lab-missingness augmentation). Labs-only stress ROC-AUC 0.79 vs
-  0.83 full input — see `artifacts/metrics.json`.
-- Binning follows AHA cutoffs (sys ≥ 130 or dia ≥ 80 → `HighBP=1`;
-  total chol ≥ 200 mg/dL → `HighChol=1`).
+  (trained with lab-missingness augmentation). After the leakage-safe retrain, test
+  ROC-AUC is 0.8111 full-input and 0.7755 in the labs-only stress test.
+- Of the 253,680 source rows, 23,899 exact duplicate records are removed before
+  splitting, and identical feature profiles are kept within a single
+  fit/calibration/test split to prevent leakage.
+- The binary diabetes target predicts self-reported diagnosed diabetes
+  (`Diabetes_012 == 2`). BRFSS prediabetes (`Diabetes_012 == 1`) is grouped with
+  no reported diabetes, so this model is not a prediabetes screen and a low score
+  does not rule out prediabetes.
 - Glucose/HbA1c are extracted to `lab_signals`. Because the CDC-21 survey model lacks a glucose slot,
   an automated clinical rule layer evaluates glycemic signals against ADA diagnostic thresholds
   (HbA1c ≥ 6.5% or glucose ≥ 126 mg/dL elevates risk to High with immediate clinical testing recommendation).
@@ -119,13 +125,13 @@ about 71% positive cases; it is displayed on a 0–100 model-score scale, not as
 a percentage chance of disease. Neither model is a clinical diagnosis.
 
 Run the shared API from `Backend/MLAIM` with `uvicorn procura_ml_api:app
---host 0.0.0.0 --port 8001`. Focused checks:
+--host 0.0.0.0 --port 8001`. Set `ML_API_KEY` in the service environment before
+starting it; `/predict/*` requires the matching `X-API-Key` header, while `/health`
+remains public. Configure the same long random key in the Express backend. The API
+returns `503` if its key is not configured and `401` for a missing or incorrect key.
+Never commit the key.
 
 ```powershell
 python -m pytest tests\test_procura_ml_api.py liver_disease\tests -q
 ```
-
-The shared ML service still needs direct endpoint authentication before it is
-exposed publicly; the authenticated Express application is the intended
-patient-facing entry point in the meantime.
 

@@ -6,6 +6,9 @@ import {
   evaluateDiseaseModel,
   mapStoredPredictionsToAssessments,
 } from "./risk.js";
+import { env } from "../config/env.js";
+
+env.ML_API_KEY = "test-inference-api-key";
 
 test("evaluation accepts multiple unique disease types", () => {
   const parsed = evaluationSchema.safeParse({
@@ -104,9 +107,87 @@ test("liver evaluations use the shared ML service and endpoint", async () => {
   }
 
   assert.equal(request.url.endsWith("/predict/liver"), true);
-  assert.equal(request.options.headers["X-API-Key"], undefined);
+  assert.equal(request.options.headers["X-API-Key"], "test-inference-api-key");
   assert.equal(request.body.gender, "Male");
   assert.equal(request.body.total_bilirubin, 1.2);
+});
+
+test("liver evaluations accept older responses without optional score metadata", async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      prediction_id: "prediction-legacy",
+      prediction: 2,
+      probability: 0.25,
+      prediction_label: "No Liver Disease",
+      risk_category: "Low",
+      decision_threshold: 0.57,
+      model_version: "liver-model-v1",
+      disclaimer: "Screening aid only.",
+    }),
+  });
+
+  const patient = {
+    demographics: {
+      sex: "male",
+      dateOfBirth: new Date("2000-01-01T00:00:00.000Z"),
+    },
+    clinical: {
+      labValues: new Map([
+        ["liver:total_bilirubin", 1.2],
+        ["liver:direct_bilirubin", 0.3],
+        ["liver:alkaline_phosphotase", 200],
+        ["liver:alamine_aminotransferase", 30],
+        ["liver:aspartate_aminotransferase", 30],
+        ["liver:total_proteins", 7],
+        ["liver:albumin", 3.5],
+        ["liver:albumin_and_globulin_ratio", 1],
+      ]),
+    },
+  };
+
+  try {
+    const result = await evaluateDisease(patient, "liver");
+    assert.equal(result.assessment.score, 0.25);
+    assert.equal(result.assessment.scoreType, "uncalibrated_ilpd_model_score");
+    assert.equal(result.assessment.isClinicallyCalibrated, false);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test("model evaluations fail closed when the ML API key is missing", async () => {
+  const previousKey = env.ML_API_KEY;
+  const originalFetch = global.fetch;
+  env.ML_API_KEY = "";
+  let fetchCalled = false;
+  global.fetch = async () => {
+    fetchCalled = true;
+    throw new Error("The ML service must not be called without a key");
+  };
+
+  try {
+    await assert.rejects(
+      evaluateDiseaseModel({
+        clinical: {
+          labValues: {
+            "copd:_AGE80": 60,
+            "copd:SEXVAR": 1,
+            "copd:BMI": 25,
+            "copd:SMOKDAY2": 1,
+            "copd:EXERANY2": 1,
+            "copd:GENHLTH": 2,
+          },
+        },
+      }, "copd"),
+      (error) => error.status === 503,
+    );
+    assert.equal(fetchCalled, false);
+  } finally {
+    env.ML_API_KEY = previousKey;
+    global.fetch = originalFetch;
+  }
 });
 
 test("disease evaluations call their packaged model endpoint with saved namespaced inputs", async () => {
