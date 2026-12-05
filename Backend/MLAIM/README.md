@@ -13,7 +13,7 @@ production/                       # pipeline (import as `from production.…`)
   common.py                       # config, splits, calibration + missingness helpers
   train_final.py                  # train + calibrate + package model → artifacts/
   predict.py                      # predict_risk() inference API (NaN-tolerant)
-  lab_adapter.py                  # OCR JSON → CDC features (universal lab-name inference)
+  lab_adapter.py                  # lab JSON → CDC features (unit-aware; survey history stays explicit)
   pipeline.py                     # end-to-end: report/JSON → risk → advice
   advisor.py                      # AI advice (Claude) with rule-based fallback (en/ar)
   integrations/                   # bridge between lab_ocr and the model bundle
@@ -78,12 +78,14 @@ predict_from_lab_json([
 
 ## Modules
 
-- **OCR (`production.lab_ocr`)** — FastAPI backend + static review UI + CLI. Extracts values
-  from PDFs/images (selectable-text PDFs skip OCR), maps test names, requires the user to
-  confirm values before predicting, and never converts units silently.
-- **Adapter (`production.lab_adapter`)** — universal lab-name inference (aliases + fuzzy match),
-  normalization to the CDC feature set with AHA cutoffs, and clinical ADA evaluation of glycemic
-  signals (HbA1c / glucose) with diagnostic safety alerts.
+- **OCR (`production.lab_ocr`)** — FastAPI backend + static review UI + CLI prototype. It can
+  extract values from PDFs/images, map test names, and request user review. It has not been
+  evaluated against the 90% accuracy target and is not connected to the Liver model.
+- **Adapter (`production.lab_adapter`)** — maps recognized laboratory fields to supported CDC
+  inputs. A single measured blood-pressure or cholesterol result does not establish BRFSS
+  `HighBP`/`HighChol` history ("ever told by a doctor"); those features remain missing unless
+  supplied explicitly. Weight is converted from pounds only when the unit is explicitly stated.
+  HbA1c/glucose signals are handled separately by the ADA clinical-rules layer.
 - **Bridge (`production.integrations`)** — lets the OCR predictor call the calibrated,
   NaN-tolerant production bundle instead of a plain estimator, incorporating glycemic safety overrides.
 - **Advisor (`production.advisor`)** — optional AI advice (Anthropic Claude, Google Gemini, or OpenAI)
@@ -106,6 +108,9 @@ predict_from_lab_json([
 - Glucose/HbA1c are extracted to `lab_signals`. Because the CDC-21 survey model lacks a glucose slot,
   an automated clinical rule layer evaluates glycemic signals against ADA diagnostic thresholds
   (HbA1c ≥ 6.5% or glucose ≥ 126 mg/dL elevates risk to High with immediate clinical testing recommendation).
+- Qualitative rule-based levels are not class probabilities. When a production rule path has no
+  estimator-derived probability, its `probabilities` field is `null`; do not interpret a rule level
+  as a model probability.
 - Future diseases: add alias groups in `lab_adapter.py` + new model heads;
   `experiments/` stays as the audit trail.
 

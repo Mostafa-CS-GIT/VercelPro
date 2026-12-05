@@ -273,7 +273,7 @@ with tab_single:
                 if resp.status_code == 200:
                     data = resp.json()
                     score = float(data.get("model_score", data["probability"]))
-                    score_type = data.get("score_type", "uncalibrated_model_score")
+                    score_type = data.get("score_type", "uncalibrated_ilpd_model_score")
                     is_calibrated = data.get("is_clinically_calibrated", False)
                     prevalence_note = data.get("prevalence_note")
 

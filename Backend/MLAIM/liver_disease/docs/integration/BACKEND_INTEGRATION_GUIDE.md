@@ -211,7 +211,7 @@ curl -s -X POST http://localhost:8000/predict/batch \
 | `413 Payload Too Large` | Upload exceeds `MAX_UPLOAD_BYTES` (default 5 MB) or `MAX_BATCH_ROWS` (5000) | Chunk CSV into smaller batches <= `5000` rows / 5 MB. |
 | `422 Unprocessable Entity` | Missing/extra field, invalid category, out-of-range lab measurement, or `DB > TB` / `ALB > TP` | Parse Pydantic error details and display field-level validation feedback. |
 | `429 Too Many Requests` | Per-client sliding-window rate limit exceeded | Respect `Retry-After` response header and back off. |
-| `501 Not Implemented` | `POST /explain` called when optional `shap` package is not installed | Fall back to `/predict` or install optional `shap` dependency. |
+| `501 Not Implemented` | `POST /explain` called in a minimal environment without the `shap` package | The standard inference requirements include SHAP; install them or fall back to `/predict` in intentionally minimal deployments. |
 | `503 Service Unavailable` | Model artifact not loaded or `LIVER_API_KEY` not set on ML server | Trigger health alert and fallback/retry with exponential backoff. |
 
 ---

@@ -112,6 +112,23 @@ Predict liver disease class, model probability score, and qualitative risk categ
 }
 ```
 
+**Allowed Input Ranges**:
+
+| Field | Allowed value |
+|---|---:|
+| `age` | 1–120 years (whole number) |
+| `gender` | `"Male"` or `"Female"` |
+| `total_bilirubin` | 0.05–100.0 mg/dL |
+| `direct_bilirubin` | 0.0–50.0 mg/dL |
+| `alkaline_phosphotase` | 10.0–5000.0 IU/L |
+| `alamine_aminotransferase` | 1.0–5000.0 IU/L |
+| `aspartate_aminotransferase` | 1.0–10000.0 IU/L |
+| `total_proteins` | 1.0–20.0 g/dL |
+| `albumin` | 0.5–12.0 g/dL |
+| `albumin_and_globulin_ratio` | 0.1–10.0 |
+
+Numeric values must be finite and booleans are rejected. The schema also enforces `direct_bilirubin <= total_bilirubin` and `albumin <= total_proteins`.
+
 **Response (`200 OK`)**:
 ```json
 {
@@ -141,12 +158,12 @@ Predict liver disease class, model probability score, and qualitative risk categ
 
 #### Frontend Display Semantics Requirement
 - **Primary Score Field**: Clients MUST prefer `model_score` (on a `0.00–1.00` relative scale) over the backward-compatible `probability` alias when rendering UI readouts or gauges.
-- **No Clinical Probability % Misrepresentation**: Because `is_clinically_calibrated` is `false` (`score_type: "uncalibrated_model_score"`), frontends MUST NOT label `probability` or `model_score` as a clinical `%` disease probability or diagnostic certainty. Always render `is_clinically_calibrated`, `score_type`, and `prevalence_note` alongside any score readout.
+- **No Clinical Probability % Misrepresentation**: Because `is_clinically_calibrated` is `false` (`score_type: "uncalibrated_ilpd_model_score"`), frontends MUST NOT label `probability` or `model_score` as a clinical `%` disease probability or diagnostic certainty. Always render `is_clinically_calibrated`, `score_type`, and `prevalence_note` alongside any score readout.
 - **SHAP Fallback**: When calling `/explain` in environments without `shap`, clients should handle HTTP `501` gracefully by falling back to `/predict` with an informational notice.
 
 #### Physiological Validation Assumptions & Units
-- **Direct vs. Total Bilirubin (`direct_bilirubin <= total_bilirubin`)**: Both measurements are in `mg/dL` (`total_bilirubin` bounds `0.05–75.0`, `direct_bilirubin` bounds `0.0–50.0`). Because conjugated (direct) bilirubin is a biological fraction of total serum bilirubin, `direct_bilirubin > total_bilirubin` triggers HTTP `422`. *(Audit note: 3 historical rows in raw 2012 ILPD — indices `[246, 261, 279]`, 1 in `test.csv` — exhibit `DB > TB` due to apparent source-dataset recording errors; strict live API rejection is retained intentionally as a clinical safety guardrail.)*
-- **Albumin vs. Total Proteins (`albumin <= total_proteins`)**: Both measurements are in `g/dL` (`total_proteins` bounds `1.0–12.0`, `albumin` bounds `0.5–7.0`). Because serum albumin is a fraction of total serum protein, `albumin > total_proteins` triggers HTTP `422` (`0` violations in raw ILPD).
+- **Direct vs. Total Bilirubin (`direct_bilirubin <= total_bilirubin`)**: Both measurements are in `mg/dL` (`total_bilirubin` bounds `0.05–100.0`, `direct_bilirubin` bounds `0.0–50.0`). Because conjugated (direct) bilirubin is a biological fraction of total serum bilirubin, `direct_bilirubin > total_bilirubin` triggers HTTP `422`. *(Audit note: 3 historical rows in raw 2012 ILPD — indices `[246, 261, 279]`, 1 in `test.csv` — exhibit `DB > TB` due to apparent source-dataset recording errors; strict live API rejection is retained intentionally as a clinical safety guardrail.)*
+- **Albumin vs. Total Proteins (`albumin <= total_proteins`)**: Both measurements are in `g/dL` (`total_proteins` bounds `1.0–20.0`, `albumin` bounds `0.5–12.0`). Because serum albumin is a fraction of total serum protein, `albumin > total_proteins` triggers HTTP `422` (`0` violations in raw ILPD).
 
 ---
 

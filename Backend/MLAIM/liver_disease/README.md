@@ -4,7 +4,7 @@ A modular, reproducible, backend-ready **Machine Learning Engineering** graduati
 
 > **ACADEMIC RESEARCH PROTOTYPE DISCLAIMER**: This system is an academic ML research prototype and is **NOT** a clinically validated medical device or diagnostic tool. It must never be used to diagnose patients or make clinical decisions. Predicted probabilities represent statistical model risk scores rather than clinically calibrated diagnostic probabilities.
 
-> **ProCura integration:** For the main ProCura backend, use the shared `Backend/MLAIM/procura_ml_api.py` service on port `8001`; it exposes Liver inference at `/predict/liver`. The standalone API instructions below are only needed for this project's separate Streamlit prototype.
+> **ProCura integration:** This checkout includes the shared `Backend/MLAIM/procura_ml_api.py` service on port `8001`; it exposes Liver inference at `/predict/liver`. The standalone API instructions below are for a separately deployed Liver service and this project's Streamlit prototype. Publish the wrapper to the target repository before relying on it there.
 
 ---
 
@@ -16,7 +16,7 @@ A modular, reproducible, backend-ready **Machine Learning Engineering** graduati
   - **Nested 5×5 CV (`n=456`, selection-bias-free)**: `ROC-AUC = 0.7213 ± 0.0477`, `Pooled PR-AUC = 0.8785`, `Brier = 0.1857`, `ECE = 0.0740`
   - **5×3 Repeated CV (`n=456`, non-nested)**: `ROC-AUC = 0.7417 ± 0.0469`, `PR-AUC = 0.8912 ± 0.0213`, `Brier = 0.1765`
   - **Locked Holdout Test (`n=114`, single-pass)**: `ROC-AUC = 0.8066` (95% CI: `0.723–0.880`), `PR-AUC = 0.9233` (95% CI: `0.877–0.958`), `Recall = 0.8148`, `Specificity = 0.5152`, `Precision = 0.8049`, `F1 = 0.8098`, `Balanced Accuracy = 0.6650`, `Brier = 0.1571`, `ECE = 0.0460`.
-- **Explainable AI (SHAP)**: Global importance rankings, beeswarm/bar plots, and live individual patient SHAP explanations via `POST /explain` (returns HTTP `501` cleanly when optional `shap` package is not installed).
+- **Explainable AI (SHAP)**: Global importance rankings, beeswarm/bar plots, and live individual patient SHAP explanations via `POST /explain`. SHAP is included in the standard inference requirements; intentionally minimal environments without it receive HTTP `501`.
 - **Backend-Ready FastAPI Service**: `GET /health`, `GET /model-info`, `POST /predict`, `POST /predict/batch` (CSV upload), `POST /explain`, Swagger UI (`/docs`), constant-time `X-API-Key` authentication, sliding-window rate limiting (`429`), upload size limits (`413`), security headers, strict Pydantic v2 + physiological validation (`DB <= TB`, `ALB <= TP`), explicit uncalibrated score semantics (`is_clinically_calibrated=false`), and zero retraining at startup.
 - **Independent Streamlit Prototype**: Communicates exclusively with FastAPI over HTTP (zero duplicated inference code), supporting individual patient inputs, probability gauges, SHAP charts, batch CSV upload, and CSV download.
 - **Automated QA & Local Operation**: Comprehensive `pytest` suite (`tests/`), executed experimentation notebooks (`notebooks/01`–`05`), and direct FastAPI and Streamlit startup instructions.
@@ -55,8 +55,11 @@ A modular, reproducible, backend-ready **Machine Learning Engineering** graduati
 │   ├── reports/              # DATA_DICTIONARY.md, EXPERIMENT_REPORT.md, MODEL_CARD.md
 │   └── user_guides/          # End-user input & integration guide (MD + PDF)
 ├── .env.example              # Environment variable template (no hardcoded secrets)
-├── pyproject.toml            # Packaging metadata & pytest configuration
-└── requirements.txt          # Pinned runtime & testing dependencies
+├── pyproject.toml            # Packaging metadata, extras & pytest configuration
+├── requirements.txt          # Inference API/model runtime
+├── requirements-training.txt # Benchmarking, training & notebooks
+├── requirements-ui.txt       # Standalone Streamlit UI
+└── requirements-dev.txt      # Full test/development environment
 ```
 
 ---
@@ -93,6 +96,7 @@ Open Swagger UI at `http://localhost:8000/docs`.
 
 ### 3. Run the Streamlit Prototype Frontend
 ```powershell
+uv pip install --python .venv\Scripts\python.exe -r requirements-ui.txt
 $env:API_BASE_URL="http://localhost:8000"
 $env:LIVER_API_KEY="your-strong-random-api-key"
 .venv\Scripts\streamlit.exe run frontend\app.py --server.port 8501
@@ -101,12 +105,14 @@ Open `http://localhost:8501`.
 
 ### 4. Run Automated Tests & Live Smoke Check
 ```powershell
+uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
 .venv\Scripts\pytest.exe tests -v
 .venv\Scripts\python.exe scripts\verify_live_api.py
 ```
 
 ### 5. Reproduce Full Training Pipeline (Optional)
 ```powershell
+uv pip install --python .venv\Scripts\python.exe -r requirements-training.txt
 .venv\Scripts\python.exe scripts\run_data_audit.py
 .venv\Scripts\python.exe scripts\run_eda.py
 .venv\Scripts\python.exe scripts\run_benchmark.py

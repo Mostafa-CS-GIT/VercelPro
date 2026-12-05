@@ -206,6 +206,26 @@ def test_rate_limiting_and_upload_size_limit(
         )
         assert resp_413.status_code == 413
 
+    monkeypatch.setenv("MAX_UPLOAD_BYTES", "4096")
+    monkeypatch.setenv("MAX_BATCH_ROWS", "1")
+    app_row_limit = create_app(
+        model_artifact_path=DEFAULT_MODEL_ARTIFACT_PATH,
+        rate_limit_requests=20,
+        rate_limit_window_seconds=60,
+    )
+    csv_with_two_rows = (
+        "age,gender,total_bilirubin,direct_bilirubin,alkaline_phosphotase,"
+        "alamine_aminotransferase,aspartate_aminotransferase,total_proteins,albumin,albumin_and_globulin_ratio\n"
+        + ("62,Male,10.9,5.5,699,64,100,7.5,3.2,0.74\n" * 2)
+    )
+    with TestClient(app_row_limit, backend="asyncio") as client:
+        resp_413 = client.post(
+            "/predict/batch",
+            files={"file": ("too-many-rows.csv", csv_with_two_rows.encode("utf-8"), "text/csv")},
+            headers=headers,
+        )
+        assert resp_413.status_code == 413
+
 
 def test_no_patient_phi_logged_during_prediction(
     api_client: TestClient,

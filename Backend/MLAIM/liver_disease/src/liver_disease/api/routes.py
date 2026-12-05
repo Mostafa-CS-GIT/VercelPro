@@ -201,7 +201,7 @@ async def predict_batch(
     raw_bytes = await file.read(max_bytes + 1)
     if len(raw_bytes) > max_bytes:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"Uploaded CSV exceeds MAX_UPLOAD_BYTES={max_bytes} bytes.",
         )
     if not raw_bytes or not raw_bytes.strip():
@@ -235,7 +235,7 @@ async def predict_batch(
     max_rows = int(os.getenv("MAX_BATCH_ROWS", "5000"))
     if len(df) > max_rows:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"CSV contains {len(df)} rows, exceeding MAX_BATCH_ROWS={max_rows}.",
         )
 

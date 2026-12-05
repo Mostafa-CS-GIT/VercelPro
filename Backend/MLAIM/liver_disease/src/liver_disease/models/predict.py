@@ -24,11 +24,20 @@ from liver_disease.config import (
     TARGET_NO_DISEASE_RAW,
     TRAINING_COHORT_PREVALENCE,
 )
+from liver_disease.api.schemas import PatientFeatures
 from liver_disease.data.loader import normalize_inference_columns
 from liver_disease.data.validation import validate_feature_dataframe
 from liver_disease.models.explain import SHAP_AVAILABLE, build_shap_explainer, explain_single_record
+from liver_disease.utils.io import load_json
 
 logger = logging.getLogger(__name__)
+
+_SIDECAR_EVALUATION_FIELDS = (
+    "calibration_diagnostics_oof",
+    "calibration_diagnostics_test",
+    "nested_cv_unbiased_audit",
+    "threshold_objectives_oof",
+)
 
 
 def _sanitize_dataset_info(dataset_info: Dict[str, Any]) -> Dict[str, Any]:
@@ -108,6 +117,20 @@ class LiverDiseasePredictor:
             .get("split_metadata", {})
             .get("train_positive_rate", TRAINING_COHORT_PREVALENCE)
         )
+        self.evaluation_metrics: Dict[str, Any] = dict(bundle.get("evaluation_metrics", {}))
+        metadata_path = self.artifact_path.with_name("model_metadata.json")
+        if metadata_path.is_file():
+            metadata = load_json(metadata_path)
+            if not isinstance(metadata, dict):
+                raise ValueError(f"Model metadata sidecar must contain a JSON object: {metadata_path}")
+            sidecar_metrics = metadata.get("evaluation_metrics", {})
+            if not isinstance(sidecar_metrics, dict):
+                raise ValueError(
+                    f"Model metadata sidecar evaluation_metrics must be a JSON object: {metadata_path}"
+                )
+            for field in _SIDECAR_EVALUATION_FIELDS:
+                if field in sidecar_metrics:
+                    self.evaluation_metrics[field] = sidecar_metrics[field]
         self.risk_thresholds: Dict[str, tuple[float, float]] = bundle.get("risk_thresholds", RISK_THRESHOLDS)
         self.transformed_feature_names: List[str] = list(bundle["transformed_feature_names"])
         self.shap_background: np.ndarray | None = bundle.get("shap_background")
@@ -163,7 +186,7 @@ class LiverDiseasePredictor:
             "explainer_type": self._shap_explainer_type,
             "trained_at_utc": self.bundle.get("trained_at_utc"),
             "dataset_info": _sanitize_dataset_info(self.bundle.get("dataset_info", {})),
-            "evaluation_metrics": self.bundle.get("evaluation_metrics", {}),
+            "evaluation_metrics": self.evaluation_metrics,
             "global_feature_importance": self.bundle.get("global_feature_importance", []),
             "disclaimer": MEDICAL_DISCLAIMER,
         }
@@ -204,7 +227,8 @@ class LiverDiseasePredictor:
 
     def predict_one(self, features: Dict[str, Any]) -> Dict[str, Any]:
         """Predict liver disease likelihood for a single patient dictionary."""
-        df = pd.DataFrame([features])
+        validated_features = PatientFeatures(**features)
+        df = pd.DataFrame([validated_features.model_dump()])
         result = self.predict_dataframe(df, allow_missing=False)[0]
         result.pop("row_index", None)
         result["training_cohort_prevalence"] = self.training_cohort_prevalence

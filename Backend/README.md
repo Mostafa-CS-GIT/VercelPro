@@ -85,23 +85,40 @@ The frontend always sends API requests to the same-origin `/api` path. Its Vite 
 
 After deploying the patient-name field, backfill existing prediction records from their linked patient documents by running `npm run backfill:prediction-patient-names` from `Backend/`. The command only fills missing names and falls back to `patientId` when the related patient has no recorded name.
 
-## Deploying the API and ML service on Vercel
+## Deploying Express and MLAIM on Railway, frontend on Vercel
 
-`Backend/vercel.json` configures one Vercel project with the public Express `app` and an internal FastAPI `mlaim` service. Create a Vercel project for this repository and set its **Root Directory** to `Backend`. The public `/api/*` rewrite targets `app`; MLAIM stays internal and is reached through the `MLAIM_URL` service binding declared on `app`. Do not define `MLAIM_URL` as a project environment variable. The ML service uses Vercel's automatic Python dependency installation from `MLAIM/requirements.txt`; avoid adding a custom install command, which can prevent bundle optimization. Full training/OCR dependencies are in `MLAIM/training-requirements.txt`, and the service excludes training-only files. The Express app connects to MongoDB on the first API request and reuses the connection across warm invocations.
+Use separate Railway services for the Express API and FastAPI model service, and a separate Vercel project for `Frontend/`. The `Backend/vercel.json` file is an alternative Vercel configuration; it is not used for this Railway deployment.
 
-Configure these Vercel environment variables for the project:
+### Railway: Express API
 
-- `MONGO_URI` and optionally `MONGO_DB`
-- `JWT_SECRET` (at least 32 characters) and optionally `JWT_EXPIRES_IN`
-- `ML_API_KEY` (the same secret for the Express app and internal MLAIM service)
-- `CORS_ORIGIN` set to the deployed frontend origin
-- `FRONTEND_URL` set to the deployed frontend URL (used for password-reset links)
-- `DISEASE_ML_API_URL` only for local or non-Vercel deployments; the Vercel binding takes precedence
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM` if password-reset email is enabled
+1. Create a Railway service from this repository and set its **Root Directory** to `Backend`.
+2. Use `npm start` as the start command.
+3. Configure `MONGO_URI` (a Railway-reachable MongoDB URI), optionally `MONGO_DB`, `JWT_SECRET` (at least 32 random characters), optionally `JWT_EXPIRES_IN`, `ML_API_KEY`, `DISEASE_ML_API_URL`, `FRONTEND_URL`, and `CORS_ORIGIN`. Add the SMTP variables only if password-reset email is enabled.
+4. Set `DISEASE_ML_API_URL` to the Railway ML service's reachable base URL, and set `ML_API_KEY` to the same secret used by the ML service. Prefer Railway private networking between these services where available.
+5. Generate or configure a public domain for this service; the Vercel rewrite must point to it.
 
-Deploy `Frontend/` as a separate Vercel project. Its `vercel.json` rewrite forwards `/api/*` to the Railway backend configured for the frontend; do not set `VITE_API_BASE_URL`, which could bypass that shared proxy. If you choose to host the API on this Vercel project instead, update both frontend proxy targets to that API deployment so local and deployed frontends use the same database. The standalone `liver_disease` and `lab_ocr` apps are not included in this service config: liver predictions are already served by MLAIM, and the current Express API does not call Lab OCR.
+### Railway: FastAPI model service
 
-## Accessing the app through Cloudflare Tunnel
+1. Create a second Railway service from the same repository and set its **Root Directory** to `Backend/MLAIM`.
+2. Use this start command:
+
+   ```sh
+   uvicorn procura_ml_api:app --host 0.0.0.0 --port $PORT
+   ```
+
+3. Set `ML_API_KEY` to exactly the same secret configured on the Express service. Railway supplies `PORT`; the health endpoint is `/health`, and prediction routes require `X-API-Key`.
+4. Keep training datasets, OCR services, and optional research dependencies out of this deployment. The service uses the packaged inference artifacts and `requirements.txt`.
+
+### Vercel: React frontend
+
+1. Create a Vercel project with `Frontend/` as its **Root Directory**.
+2. Keep the same-origin `/api/*` rewrite in `Frontend/vercel.json`, replacing its Railway destination with the public Express API domain if that domain changes. Do not set `VITE_API_BASE_URL`.
+3. Set `CORS_ORIGIN` and `FRONTEND_URL` on the Express service to the deployed Vercel origin. If using a custom frontend domain, use that domain consistently.
+4. Verify the deployed frontend's `/api/health`, registration/login, and a prediction request after setting both Railway services' environment variables.
+
+Never put `JWT_SECRET`, `ML_API_KEY`, MongoDB credentials, or SMTP credentials in Vercel frontend variables. Deployment domains and secrets must be configured in the hosting dashboards; they are not committed to this repository.
+
+## Temporary local access through Cloudflare Tunnel
 
 When another device opens the Vite tunnel, requests to `/api` pass through the Vite development proxy to the backend running on the hosting computer. Only the frontend tunnel is needed. Make sure MongoDB is reachable, the backend is listening on port `5000`, and start the frontend tunnel:
 
@@ -118,7 +135,7 @@ When another device opens the Vite tunnel, requests to `/api` pass through the V
    CORS_ORIGIN=http://localhost:5173,https://deposits-presently-knee-implied.trycloudflare.com
    ```
 
-3. Keep the frontend tunnel, Vite server, backend, and MongoDB running. For a deployed frontend that does not use the Vite development server, set `VITE_API_BASE_URL` to a reachable API origin and configure CORS accordingly.
+3. Keep the frontend tunnel, Vite server, backend, and MongoDB running. The temporary `trycloudflare.com` URL is for short-lived testing only; use the Railway/Vercel deployment above for a stable demo.
 
 Only expose the API port needed by the frontend. Do not tunnel MongoDB or publish secrets. If the API does not start because of a MongoDB authentication error, fix `MONGO_URI` first; a tunnel cannot make an API available while it is not listening.
 

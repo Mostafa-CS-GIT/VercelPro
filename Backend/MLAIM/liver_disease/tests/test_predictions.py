@@ -6,6 +6,7 @@ from typing import Any, Dict
 
 import pandas as pd
 import pytest
+from pydantic import ValidationError
 
 from liver_disease.config import DEFAULT_MODEL_ARTIFACT_PATH
 from liver_disease.models.explain import SHAP_AVAILABLE
@@ -25,6 +26,25 @@ def test_single_prediction_consistency_and_schema(sample_high_risk_patient: Dict
     assert res1["probability"] == res2["probability"]
     assert res1["prediction"] == res2["prediction"]
     assert res1["prediction_id"] != res2["prediction_id"]
+
+
+@pytest.mark.parametrize(
+    "invalid_fields",
+    [
+        {"age": True},
+        {"direct_bilirubin": 11.0},
+        {"albumin": 8.0},
+    ],
+    ids=["boolean-age", "direct-bilirubin-exceeds-total", "albumin-exceeds-total-protein"],
+)
+def test_predict_one_enforces_patient_schema(
+    sample_high_risk_patient: Dict[str, Any],
+    invalid_fields: Dict[str, Any],
+) -> None:
+    predictor = LiverDiseasePredictor(DEFAULT_MODEL_ARTIFACT_PATH)
+
+    with pytest.raises(ValidationError):
+        predictor.predict_one({**sample_high_risk_patient, **invalid_fields})
 
 
 def test_clinical_risk_ordering_sanity(

@@ -18,7 +18,7 @@ def test_single_measurements_do_not_infer_brfs_highbp_or_highchol():
     assert any("cannot establish BRFSS HighChol" in warning for warning in result["warnings"])
 
 
-def test_explicit_survey_responses_can_populate_brfs_features():
+def test_explicit_survey_responses_can_populate_brfss_features():
     result = labs_to_cdc({"HighBP": 1, "HighChol": 0})
 
     assert result["filled"]["HighBP"] == 1.0
