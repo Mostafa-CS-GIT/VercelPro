@@ -10,8 +10,8 @@ const patientSchema = new mongoose.Schema(
       sex: { type: String, enum: ["female", "male", "intersex", "unknown"] },
     },
     vitals: {
-      systolicBp: { type: Number, min: 40, max: 300 },
-      diastolicBp: { type: Number, min: 20, max: 200 },
+      systolicBp: { type: Number, min: 80, max: 220 },
+      diastolicBp: { type: Number, min: 40, max: 140 },
       heartRate: { type: Number, min: 20, max: 250 },
       bloodGlucose: { type: Number, min: 20, max: 2000 },
       temperatureC: { type: Number, min: 25, max: 45 },

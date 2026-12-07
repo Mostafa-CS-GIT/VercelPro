@@ -1,6 +1,7 @@
 import { Router } from "express";
 import mongoose from "mongoose";
 import { z } from "zod";
+import rateLimit from "express-rate-limit";
 import Patient from "../models/Patient.js";
 import User from "../models/User.js";
 import {
@@ -12,6 +13,15 @@ import { diseaseMlApiBaseUrl, env } from "../config/env.js";
 
 const router = Router();
 router.use(requireAuth);
+const MAX_STORED_ASSESSMENTS = 50;
+const predictionLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 30,
+  keyGenerator: (req) => req.user.sub,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many prediction requests. Please try again later." },
+});
 
 const diseaseTypeSchema = z.enum(["cardiovascular", "heart", "diabetes", "liver", "copd", "general"]);
 export const evaluationSchema = z.object({
@@ -129,6 +139,10 @@ function getProfileModelFeature(patient, profile, name) {
   }
 
   if (name === "SMOKDAY2") {
+    const smoked100 =
+      patient.clinical?.labValues?.get?.("copd:SMOKE100") ??
+      patient.clinical?.labValues?.["copd:SMOKE100"];
+    if (Number(smoked100) === 2) return 0;
     const smokingStatus = String(
       patient.clinical?.smokingStatus ?? profile?.smokingStatus ?? "",
     ).toLowerCase();
@@ -177,6 +191,40 @@ function getMlApiHeaders() {
   };
 }
 
+async function requestMlPrediction(type, payload) {
+  const headers = getMlApiHeaders();
+  let response;
+  try {
+    response = await fetch(`${diseaseMlApiBaseUrl()}/predict/${type}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch (error) {
+    if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+      throw new EvaluationError(504, `${type} ML service timed out`);
+    }
+    console.error(`${type} ML request failed:`, error?.code ?? "unknown");
+    throw new EvaluationError(503, `${type} ML service is unavailable`);
+  }
+
+  let prediction;
+  try {
+    prediction = await response.json();
+  } catch {
+    throw new EvaluationError(502, `${type} ML service returned an invalid response`);
+  }
+  if (!response.ok) {
+    console.error(`${type} ML service returned HTTP ${response.status}`);
+    throw new EvaluationError(
+      response.status === 422 || response.status === 503 ? response.status : 502,
+      `${type} ML prediction failed`,
+    );
+  }
+  return prediction;
+}
+
 export function mapStoredPredictionsToAssessments(predictions, diseaseType) {
   return predictions.map(({ assessment, createdAt }) => ({
     type: diseaseType,
@@ -206,7 +254,8 @@ router.get("/patients/:id/predictions/:type", async (req, res, next) => {
         patient: req.params.id,
         diseaseType,
       })
-      .sort({ createdAt: 1 })
+      .sort({ createdAt: -1 })
+      .limit(MAX_STORED_ASSESSMENTS)
       .select({ assessment: 1, createdAt: 1, _id: 0 })
       .lean();
 
@@ -277,32 +326,7 @@ export async function evaluateDiseaseModel(patient, type, profile = {}) {
   }
 
   const modelType = type === "heart" ? "cardiovascular" : type;
-  const headers = getMlApiHeaders();
-  let mlResponse;
-  try {
-    mlResponse = await fetch(`${diseaseMlApiBaseUrl()}/predict/${modelType}`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ features }),
-    });
-  } catch (error) {
-    console.error(`${type} ML request failed:`, error);
-    throw new EvaluationError(503, `${type} ML service is unavailable`);
-  }
-
-  let rawPrediction;
-  try {
-    rawPrediction = await mlResponse.json();
-  } catch {
-    throw new EvaluationError(502, `${type} ML service returned an invalid response`);
-  }
-  if (!mlResponse.ok) {
-    throw new EvaluationError(
-      mlResponse.status === 422 || mlResponse.status === 503 ? mlResponse.status : 502,
-      `${type} ML prediction failed`,
-      rawPrediction.detail ?? rawPrediction,
-    );
-  }
+  const rawPrediction = await requestMlPrediction(modelType, { features });
   const predictionResult = diseaseModelPredictionSchema.safeParse(rawPrediction);
   if (!predictionResult.success) {
     throw new EvaluationError(502, `${type} ML service returned an unsupported prediction response`);
@@ -380,32 +404,11 @@ export async function evaluateDisease(patient, type, profile) {
       throw new EvaluationError(422, "Liver screening requires a patient age between 1 and 120 years");
     }
 
-    const headers = getMlApiHeaders();
-    let mlResponse;
-    try {
-      mlResponse = await fetch(`${diseaseMlApiBaseUrl()}/predict/liver`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ age, gender: normalizedGender === "male" ? "Male" : "Female", ...features }),
-      });
-    } catch (error) {
-      console.error("Liver ML request failed:", error);
-      throw new EvaluationError(503, "Liver ML service is unavailable");
-    }
-
-    let rawPrediction;
-    try {
-      rawPrediction = await mlResponse.json();
-    } catch {
-      throw new EvaluationError(502, "Liver ML service returned an invalid response");
-    }
-    if (!mlResponse.ok) {
-      throw new EvaluationError(
-        mlResponse.status === 422 || mlResponse.status === 503 ? mlResponse.status : 502,
-        "Liver ML prediction failed",
-        rawPrediction.detail ?? rawPrediction,
-      );
-    }
+    const rawPrediction = await requestMlPrediction("liver", {
+      age,
+      gender: normalizedGender === "male" ? "Male" : "Female",
+      ...features,
+    });
     const predictionResult = liverPredictionSchema.safeParse(rawPrediction);
     if (!predictionResult.success) {
       const details = predictionResult.error.issues.map((issue) =>
@@ -467,7 +470,7 @@ export async function evaluateDisease(patient, type, profile) {
   };
 }
 
-router.post("/patients/:id/evaluate", async (req, res, next) => {
+router.post("/patients/:id/evaluate", predictionLimiter, async (req, res, next) => {
   try {
     const { type } = evaluationSchema.parse(req.body);
     const types = Array.isArray(type) ? type : [type];
@@ -491,6 +494,9 @@ router.post("/patients/:id/evaluate", async (req, res, next) => {
       try {
         const result = await evaluateDisease(patient, diseaseType, profile);
         patient.riskAssessments.push(result.assessment);
+        if (patient.riskAssessments.length > MAX_STORED_ASSESSMENTS) {
+          patient.riskAssessments.splice(0, patient.riskAssessments.length - MAX_STORED_ASSESSMENTS);
+        }
         const assessment = patient.riskAssessments.at(-1);
         predictionRecords.push({ diseaseType, patient, result, assessment });
         results.push({

@@ -1,7 +1,6 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import rateLimit from "express-rate-limit";
 import mongoose from "mongoose";
 import { ZodError } from "zod";
 import { env } from "./config/env.js";
@@ -12,11 +11,13 @@ import riskRoutes from "./routes/risk.js";
 export const app = express();
 
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(helmet());
-app.use(cors({ origin: env.CORS_ORIGIN.split(",").map((origin) => origin.trim()), credentials: true }));
+app.use(cors({
+  origin: (env.CORS_ORIGIN ?? "http://localhost:5173").split(",").map((origin) => origin.trim()),
+  credentials: true,
+}));
 app.use(express.json({ limit: "1mb" }));
-app.use("/api/auth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 100, standardHeaders: "draft-8" }));
-
 let mongoConnectionPromise;
 
 async function connectToDatabase() {

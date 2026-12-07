@@ -40,6 +40,10 @@ MODEL_FEATURES = {
         "MentHlth", "PhysHlth", "DiffWalk", "Sex", "Age", "Education", "Income",
     },
 }
+MODEL_VERSIONS = {
+    "copd": "copd-lightgbm-v2",
+    "diabetes": "diabetes-lightgbm-v1",
+}
 DIABETES_BINARY_FEATURES = {
     "HighBP", "HighChol", "CholCheck", "Smoker", "Stroke", "HeartDiseaseorAttack",
     "PhysActivity", "Fruits", "Veggies", "HvyAlcoholConsump", "AnyHealthcare",
@@ -197,16 +201,14 @@ def predict(model_type: ModelType, request: PredictionRequest) -> dict[str, Any]
                 )
             score = risk_score / 100
             category = prediction["Category"].replace(" Risk", "").lower()
-            model_version = str(load_copd_model().get("trained_at", "copd-lightgbm-v1"))
+            model_version = MODEL_VERSIONS["copd"]
         else:
             prediction = predict_diabetes(features)
             score = prediction["risk_score"]
             category = {"low": "low", "elevated": "moderate", "high": "high"}[
                 prediction["risk_level"].lower()
             ]
-            model_version = str(
-                load_diabetes_model().get("trained_at", "diabetes-lightgbm-v1")
-            )
+            model_version = MODEL_VERSIONS["diabetes"]
     except FileNotFoundError as error:
         raise HTTPException(status_code=503, detail="Prediction model artifact is unavailable") from error
     except (TypeError, ValueError) as error:

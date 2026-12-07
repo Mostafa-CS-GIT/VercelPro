@@ -77,8 +77,19 @@ test("registration rejects invalid profile gender values", () => {
     password: "a-very-secure-password",
     profile: { gender: "unknown" },
   });
-
   assert.equal(result.success, false);
+});
+
+test("registration accepts an 8-character password and rejects shorter passwords", () => {
+  const registration = (password) => registrationSchema.safeParse({
+    name: "Test User",
+    email: "test@example.com",
+    password,
+    profile: { dateOfBirth: "2000-01-02", gender: "Female" },
+  });
+
+  assert.equal(registration("12345678").success, true);
+  assert.equal(registration("1234567").success, false);
 });
 
 test("registration ignores a caller-supplied privileged role", () => {
@@ -101,10 +112,14 @@ test("forgot password normalizes email and reset schema validates token and pass
   const token = "a".repeat(64);
   const forgot = forgotPasswordSchema.safeParse({ email: "  User@Example.com " });
   const reset = resetPasswordSchema.safeParse({ token, password: "a-secure-password" });
+  const eightCharacterReset = resetPasswordSchema.safeParse({ token, password: "12345678" });
+  const shortReset = resetPasswordSchema.safeParse({ token, password: "1234567" });
 
   assert.equal(forgot.success, true);
   assert.equal(forgot.data.email, "user@example.com");
   assert.equal(reset.success, true);
+  assert.equal(eightCharacterReset.success, true);
+  assert.equal(shortReset.success, false);
   assert.equal(hashPasswordResetToken(token).length, 64);
   assert.notEqual(hashPasswordResetToken(token), token);
 });

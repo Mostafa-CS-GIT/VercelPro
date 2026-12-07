@@ -84,6 +84,8 @@ def test_predict_endpoint_runs_each_packaged_model():
             assert result["category"] in {"low", "moderate", "high"}
             assert result["model_version"]
             assert result["prediction"]
+            if model_type in procura_ml_api.MODEL_VERSIONS:
+                assert result["model_version"] == procura_ml_api.MODEL_VERSIONS[model_type]
             if model_type == "cardiovascular":
                 assert result["score_type"] == "uncalibrated_cardio_model_score"
                 assert result["is_clinically_calibrated"] is False

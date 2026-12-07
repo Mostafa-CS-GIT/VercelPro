@@ -11,7 +11,7 @@ import { isPasswordResetEmailConfigured, sendPasswordResetEmail } from "../servi
 const router = Router();
 const credentialsSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
-  email: z.email().transform((value) => value.toLowerCase()),
+  email: z.string().trim().email().transform((value) => value.toLowerCase()),
   password: z.string().min(8).max(128),
 });
 const adultDateOfBirthSchema = z.coerce.date().refine((dateOfBirth) => {
@@ -28,6 +28,7 @@ const adultDateOfBirthSchema = z.coerce.date().refine((dateOfBirth) => {
 }, "You must be between 18 and 120 years old.");
 export const registrationSchema = credentialsSchema.extend({
   name: z.string().trim().min(2).max(100),
+  password: z.string().min(8).max(128),
   profile: z.object({
     dateOfBirth: adultDateOfBirthSchema,
     gender: z.enum(["Female", "Male", "female", "male"]),
@@ -45,14 +46,14 @@ const profileImageSchema = z.string()
 
 export const profileUpdateSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
-  email: z.email().transform((value) => value.toLowerCase()).optional(),
+  email: z.string().trim().email().transform((value) => value.toLowerCase()).optional(),
   profile: z.object({
     city: z.string().trim().max(100).optional(),
     country: z.string().trim().max(100).optional(),
     dateOfBirth: adultDateOfBirthSchema.optional(),
     gender: z.enum(["Female", "Male"]).optional(),
-    heightCm: z.coerce.number().min(50).max(300).optional(),
-    weightKg: z.coerce.number().min(5).max(500).optional(),
+    heightCm: z.coerce.number().min(120).max(220).optional(),
+    weightKg: z.coerce.number().min(40).max(180).optional(),
     activityLevel: z.enum(["Low", "Moderate", "High"]).optional(),
     smokingStatus: z.enum(["No", "Yes"]).optional(),
     alcoholStatus: z.enum(["No", "Yes"]).optional(),
@@ -66,9 +67,25 @@ export const forgotPasswordSchema = z.object({
 });
 export const resetPasswordSchema = z.object({
   token: z.string().regex(/^[a-f0-9]{64}$/),
-  password: z.string().min(8).max(128),
+  password: z.string().min(12).max(128),
+});
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(8).max(128),
+  password: z.string().min(12).max(128),
 });
 
+const registrationLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+});
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+});
 const passwordResetRequestLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 5,
@@ -105,7 +122,7 @@ function signToken(user) {
   });
 }
 
-router.post("/register", async (req, res, next) => {
+router.post("/register", registrationLimiter, async (req, res, next) => {
   try {
     const data = registrationSchema.parse(req.body);
     if (await User.exists({ email: data.email })) {
@@ -128,7 +145,7 @@ router.post("/register", async (req, res, next) => {
   }
 });
 
-router.post("/login", async (req, res, next) => {
+router.post("/login", loginLimiter, async (req, res, next) => {
   try {
     const data = credentialsSchema.omit({ name: true }).parse(req.body);
     const users = await User.find({ email: data.email }).select("+passwordHash");
@@ -197,6 +214,23 @@ router.post("/reset-password", passwordResetLimiter, async (req, res, next) => {
     }
 
     return res.json({ message: "Password has been reset. You can now sign in." });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.put("/password", requireAuth, async (req, res, next) => {
+  try {
+    const { currentPassword, password } = changePasswordSchema.parse(req.body);
+    const user = await User.findById(req.user.sub).select("+passwordHash");
+    if (!user || !(await user.verifyPassword(currentPassword))) {
+      return res.status(401).json({ error: "Current password is incorrect" });
+    }
+    await user.setPassword(password);
+    user.passwordResetTokenHash = undefined;
+    user.passwordResetExpiresAt = undefined;
+    await user.save();
+    return res.json({ message: "Password has been changed." });
   } catch (error) {
     return next(error);
   }

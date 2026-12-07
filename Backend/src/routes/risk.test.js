@@ -157,6 +157,82 @@ test("liver evaluations accept older responses without optional score metadata",
   }
 });
 
+test("ML requests have a timeout and do not expose upstream error details", async () => {
+  const originalFetch = global.fetch;
+  let signal;
+  global.fetch = async (_url, options) => {
+    signal = options.signal;
+    return {
+      ok: false,
+      status: 422,
+      json: async () => ({ detail: "internal model diagnostics" }),
+    };
+  };
+  const patient = {
+    demographics: { sex: "male" },
+    clinical: {
+      labValues: new Map([
+        ["liver:age", 40],
+        ["liver:total_bilirubin", 1.2],
+        ["liver:direct_bilirubin", 0.3],
+        ["liver:alkaline_phosphotase", 200],
+        ["liver:alamine_aminotransferase", 30],
+        ["liver:aspartate_aminotransferase", 30],
+        ["liver:total_proteins", 7],
+        ["liver:albumin", 3.5],
+        ["liver:albumin_and_globulin_ratio", 1],
+      ]),
+    },
+  };
+
+  try {
+    await assert.rejects(
+      evaluateDisease(patient, "liver"),
+      (error) =>
+        error.status === 422 &&
+        error.details === undefined &&
+        !error.message.includes("internal model diagnostics"),
+    );
+    assert.ok(signal instanceof AbortSignal);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test("ML request timeouts return a gateway timeout error", async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async () => {
+    const error = new Error("request timed out");
+    error.name = "TimeoutError";
+    throw error;
+  };
+  const patient = {
+    demographics: { sex: "male" },
+    clinical: {
+      labValues: new Map([
+        ["liver:age", 40],
+        ["liver:total_bilirubin", 1.2],
+        ["liver:direct_bilirubin", 0.3],
+        ["liver:alkaline_phosphotase", 200],
+        ["liver:alamine_aminotransferase", 30],
+        ["liver:aspartate_aminotransferase", 30],
+        ["liver:total_proteins", 7],
+        ["liver:albumin", 3.5],
+        ["liver:albumin_and_globulin_ratio", 1],
+      ]),
+    },
+  };
+
+  try {
+    await assert.rejects(
+      evaluateDisease(patient, "liver"),
+      (error) => error.status === 504 && error.message === "liver ML service timed out",
+    );
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test("model evaluations fail closed when the ML API key is missing", async () => {
   const previousKey = env.ML_API_KEY;
   const originalFetch = global.fetch;
@@ -485,6 +561,43 @@ test("COPD evaluation uses safe profile fallbacks and leaves supported survey fi
   assert.equal(requestBody.features.SMOKDAY2, 0);
   assert.equal("EXERANY2" in requestBody.features, false);
   assert.equal("GENHLTH" in requestBody.features, false);
+});
+
+test("COPD maps a lifetime non-smoker response to the model's never-smoked code", async () => {
+  const originalFetch = global.fetch;
+  let requestBody;
+  global.fetch = async (_url, options) => {
+    requestBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      json: async () => ({
+        score: 0.2,
+        category: "moderate",
+        model_version: "test-model-v1",
+        prediction: { risk_score: 0.2 },
+        disclaimer: "Screening aid only.",
+      }),
+    };
+  };
+  const patient = {
+    vitals: { bmi: 25 },
+    clinical: {
+      smokingStatus: "unknown",
+      labValues: new Map([["copd:SMOKE100", 2]]),
+    },
+  };
+  const profile = {
+    dateOfBirth: new Date(Date.UTC(new Date().getUTCFullYear() - 40, 0, 1)),
+    gender: "Female",
+  };
+
+  try {
+    await evaluateDiseaseModel(patient, "copd", profile);
+  } finally {
+    global.fetch = originalFetch;
+  }
+
+  assert.equal(requestBody.features.SMOKDAY2, 0);
 });
 
 test("COPD evaluation rejects more than two missing non-age survey inputs", async () => {
