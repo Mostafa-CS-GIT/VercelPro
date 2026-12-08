@@ -205,11 +205,15 @@ router.put("/:id", async (req, res, next) => {
       return res.status(400).json({ error: "Invalid patient ID" });
     }
     const data = patientUpdateSchema.parse(req.body);
-    const patient = await Patient.findOneAndUpdate(
-      { _id: req.params.id, owner: req.user.sub },
-      { $set: buildPatientUpdate(data) },
-      { new: true, runValidators: true },
-    );
+    const updates = buildPatientUpdate(data);
+    const filter = { _id: req.params.id, owner: req.user.sub };
+    const patient = Object.keys(updates).length === 0
+      ? await Patient.findOne(filter)
+      : await Patient.findOneAndUpdate(
+        filter,
+        { $set: updates },
+        { new: true, runValidators: true },
+      );
     if (!patient) return res.status(404).json({ error: "Patient not found" });
     return res.json({ patient });
   } catch (error) {
@@ -231,3 +235,6 @@ router.delete("/:id", async (req, res, next) => {
 });
 
 export default router;
+
+// unite the get api throught all by geter by ID to apply 
+// create unique index taregeting e-mail to stop duplication of account by the same E-mail

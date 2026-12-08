@@ -67,3 +67,8 @@ test("patient IDs are assigned by the server and future measurements are rejecte
   assert.equal(Object.hasOwn(patient, "patientId"), false);
   assert.equal(futureMeasurement.success, false);
 });
+
+test("empty patient updates produce no $set fields", () => {
+  const data = patientUpdateSchema.parse({});
+  assert.deepEqual(buildPatientUpdate(data), {});
+});

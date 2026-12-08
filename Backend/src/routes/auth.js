@@ -26,12 +26,16 @@ const adultDateOfBirthSchema = z.coerce.date().refine((dateOfBirth) => {
   }
   return age >= 18 && age <= 120;
 }, "You must be between 18 and 120 years old.");
+const profileGenderSchema = z
+  .enum(["Female", "Male", "female", "male"])
+  .transform((value) => `${value[0].toUpperCase()}${value.slice(1).toLowerCase()}`);
+
 export const registrationSchema = credentialsSchema.extend({
   name: z.string().trim().min(2).max(100),
   password: z.string().min(8).max(128),
   profile: z.object({
     dateOfBirth: adultDateOfBirthSchema,
-    gender: z.enum(["Female", "Male", "female", "male"]),
+    gender: profileGenderSchema,
   }),
 });
 
@@ -51,7 +55,7 @@ export const profileUpdateSchema = z.object({
     city: z.string().trim().max(100).optional(),
     country: z.string().trim().max(100).optional(),
     dateOfBirth: adultDateOfBirthSchema.optional(),
-    gender: z.enum(["Female", "Male"]).optional(),
+    gender: profileGenderSchema.optional(),
     heightCm: z.coerce.number().min(120).max(220).optional(),
     weightKg: z.coerce.number().min(40).max(180).optional(),
     activityLevel: z.enum(["Low", "Moderate", "High"]).optional(),
@@ -67,11 +71,11 @@ export const forgotPasswordSchema = z.object({
 });
 export const resetPasswordSchema = z.object({
   token: z.string().regex(/^[a-f0-9]{64}$/),
-  password: z.string().min(12).max(128),
+  password: z.string().min(8).max(128),
 });
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(8).max(128),
-  password: z.string().min(12).max(128),
+  password: z.string().min(8).max(128),
 });
 
 const registrationLimiter = rateLimit({
@@ -164,11 +168,12 @@ router.post("/login", loginLimiter, async (req, res, next) => {
 
 router.post("/forgot-password", passwordResetRequestLimiter, async (req, res, next) => {
   try {
+    const { email } = forgotPasswordSchema.parse(req.body);
     if (!isPasswordResetEmailConfigured()) {
-      return res.status(503).json({ error: "Password reset email is not configured on the server." });
+      console.warn("Password reset requested while SMTP is not configured.");
+      return res.status(202).json(passwordResetResponse);
     }
 
-    const { email } = forgotPasswordSchema.parse(req.body);
     const user = await User.findOne({ email });
     if (!user) return res.status(202).json(passwordResetResponse);
 

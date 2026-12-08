@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
+import express from "express";
+import authRoutes, {
   forgotPasswordSchema,
   findUserWithMatchingPassword,
   hashPasswordResetToken,
@@ -8,6 +9,7 @@ import {
   registrationSchema,
   resetPasswordSchema,
 } from "./auth.js";
+import { env } from "../config/env.js";
 import User from "../models/User.js";
 
 function dateOfBirthAtAge(age, daysAfterBirthday = 0) {
@@ -197,4 +199,53 @@ test("profile updates reject underage birth dates but accept adult dates", () =>
   assert.equal(underage.success, false);
   assert.equal(adult.success, true);
   assert.ok(underage.error.issues.some((issue) => issue.message.includes("18")));
+});
+
+test("registration and profile updates normalize lowercase and capitalized gender values", () => {
+  const registered = registrationSchema.safeParse({
+    name: "Test User",
+    email: "gender@example.com",
+    password: "a-very-secure-password",
+    profile: {
+      dateOfBirth: "2000-01-02",
+      gender: "male",
+    },
+  });
+  const updated = profileUpdateSchema.safeParse({
+    profile: { gender: "female" },
+  });
+
+  assert.equal(registered.success, true);
+  assert.equal(registered.data.profile.gender, "Male");
+  assert.equal(updated.success, true);
+  assert.equal(updated.data.profile.gender, "Female");
+});
+
+test("forgot-password returns generic 202 response when SMTP is not configured", async () => {
+  const previousHost = env.SMTP_HOST;
+  const previousFrom = env.SMTP_FROM;
+  env.SMTP_HOST = "";
+  env.SMTP_FROM = "";
+
+  const testApp = express();
+  testApp.use(express.json());
+  testApp.use("/api/auth", authRoutes);
+
+  const server = testApp.listen(0);
+  try {
+    const { port } = server.address();
+    const res = await fetch(`http://127.0.0.1:${port}/api/auth/forgot-password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "user@example.com" }),
+    });
+    assert.equal(res.status, 202);
+    assert.deepEqual(await res.json(), {
+      message: "Password reset instructions have been sent.",
+    });
+  } finally {
+    env.SMTP_HOST = previousHost;
+    env.SMTP_FROM = previousFrom;
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

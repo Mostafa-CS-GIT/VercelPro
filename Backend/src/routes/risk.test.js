@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
+import express from "express";
+import riskRoutes, {
   evaluationSchema,
   evaluateDisease,
   evaluateDiseaseModel,
@@ -733,4 +734,33 @@ test("diabetes evaluation derives sex and reuses COPD smoking and general-health
   assert.equal(requestBody.features.Smoker, 1);
   assert.equal(requestBody.features.GenHlth, 3);
   assert.equal(requestBody.features.Sex, 0);
+});
+
+test("general assessment rounds floating-point scores cleanly", async () => {
+  const result = await evaluateDisease(
+    { clinical: { smokingStatus: "current" } },
+    "general",
+  );
+
+  assert.equal(result.assessment.score, 0.3);
+  assert.equal(result.assessment.category, "low");
+});
+
+test("unknown /api routes fall through riskRoutes to the 404 handler instead of 401", async () => {
+  const testApp = express();
+  testApp.use("/api", riskRoutes);
+  testApp.use((_req, res) => res.status(404).json({ error: "Route not found" }));
+
+  const server = testApp.listen(0);
+  try {
+    const { port } = server.address();
+    const unknownRes = await fetch(`http://127.0.0.1:${port}/api/nope`);
+    const predictionsRes = await fetch(`http://127.0.0.1:${port}/api/patients/507f1f77bcf86cd799439011/predictions/general`);
+
+    assert.equal(unknownRes.status, 404);
+    assert.deepEqual(await unknownRes.json(), { error: "Route not found" });
+    assert.equal(predictionsRes.status, 401);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

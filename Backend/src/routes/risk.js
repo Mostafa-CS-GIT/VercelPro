@@ -12,7 +12,6 @@ import { requireAuth } from "../middleware/auth.js";
 import { diseaseMlApiBaseUrl, env } from "../config/env.js";
 
 const router = Router();
-router.use(requireAuth);
 const MAX_STORED_ASSESSMENTS = 50;
 const predictionLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
@@ -237,7 +236,7 @@ export function mapStoredPredictionsToAssessments(predictions, diseaseType) {
   }));
 }
 
-router.get("/patients/:id/predictions/:type", async (req, res, next) => {
+router.get("/patients/:id/predictions/:type", requireAuth, async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ error: "Invalid patient ID" });
@@ -454,7 +453,7 @@ export async function evaluateDisease(patient, type, profile) {
   if (patient.clinical?.smokingStatus === "current") score += 0.2;
   if ((patient.vitals?.bmi ?? 0) >= 30) score += 0.15;
   if ((patient.vitals?.systolicBp ?? 0) >= 140) score += 0.15;
-  score = Math.min(score, 1);
+  score = Math.round(Math.min(score, 1) * 100) / 100;
   const category = score >= 0.7 ? "high" : score >= 0.4 ? "moderate" : "low";
 
   return {
@@ -470,7 +469,7 @@ export async function evaluateDisease(patient, type, profile) {
   };
 }
 
-router.post("/patients/:id/evaluate", predictionLimiter, async (req, res, next) => {
+router.post("/patients/:id/evaluate", requireAuth, predictionLimiter, async (req, res, next) => {
   try {
     const { type } = evaluationSchema.parse(req.body);
     const types = Array.isArray(type) ? type : [type];
