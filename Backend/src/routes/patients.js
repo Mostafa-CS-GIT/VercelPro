@@ -235,6 +235,3 @@ router.delete("/:id", async (req, res, next) => {
 });
 
 export default router;
-
-// unite the get api throught all by geter by ID to apply 
-// create unique index taregeting e-mail to stop duplication of account by the same E-mail

@@ -221,7 +221,7 @@ test("registration and profile updates normalize lowercase and capitalized gende
   assert.equal(updated.data.profile.gender, "Female");
 });
 
-test("forgot-password returns generic 202 response when SMTP is not configured", async () => {
+test("forgot-password returns 503 configuration error when SMTP is not configured", async () => {
   const previousHost = env.SMTP_HOST;
   const previousFrom = env.SMTP_FROM;
   env.SMTP_HOST = "";
@@ -239,9 +239,9 @@ test("forgot-password returns generic 202 response when SMTP is not configured",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: "user@example.com" }),
     });
-    assert.equal(res.status, 202);
+    assert.equal(res.status, 503);
     assert.deepEqual(await res.json(), {
-      message: "Password reset instructions have been sent.",
+      error: "Password reset email is not configured on the server.",
     });
   } finally {
     env.SMTP_HOST = previousHost;

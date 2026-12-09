@@ -86,7 +86,18 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="ProCura ML Inference API", lifespan=lifespan)
+_DISABLE_DOCS = bool(
+    os.environ.get("RAILWAY_ENVIRONMENT")
+    or os.environ.get("NODE_ENV") == "production"
+    or os.environ.get("DISABLE_API_DOCS", "").lower() == "true"
+)
+app = FastAPI(
+    title="ProCura ML Inference API",
+    lifespan=lifespan,
+    docs_url=None if _DISABLE_DOCS else "/docs",
+    redoc_url=None if _DISABLE_DOCS else "/redoc",
+    openapi_url=None if _DISABLE_DOCS else "/openapi.json",
+)
 
 
 def verify_api_key(x_api_key: str | None = Header(default=None)) -> None:

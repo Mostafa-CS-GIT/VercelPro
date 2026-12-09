@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { envSchema } from "./env.js";
 
-test("production environment requires an explicit CORS origin", () => {
+test("production environment requires CORS_ORIGIN, ML_API_KEY, and FRONTEND_URL", () => {
   const result = envSchema.safeParse({
     NODE_ENV: "production",
     MONGO_URI: "mongodb://localhost/test",
@@ -10,10 +10,13 @@ test("production environment requires an explicit CORS origin", () => {
   });
 
   assert.equal(result.success, false);
-  assert.ok(result.error.issues.some((issue) => issue.path[0] === "CORS_ORIGIN"));
+  const paths = result.error.issues.map((issue) => issue.path[0]);
+  assert.ok(paths.includes("CORS_ORIGIN"));
+  assert.ok(paths.includes("ML_API_KEY"));
+  assert.ok(paths.includes("FRONTEND_URL"));
 });
 
-test("development environment keeps its localhost CORS fallback", () => {
+test("development environment keeps its localhost fallbacks", () => {
   const result = envSchema.safeParse({
     NODE_ENV: "development",
     MONGO_URI: "mongodb://localhost/test",
@@ -22,4 +25,5 @@ test("development environment keeps its localhost CORS fallback", () => {
 
   assert.equal(result.success, true);
   assert.equal(result.data.CORS_ORIGIN, undefined);
+  assert.equal(result.data.FRONTEND_URL, "http://localhost:5173");
 });

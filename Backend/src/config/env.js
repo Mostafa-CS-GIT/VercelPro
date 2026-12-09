@@ -18,17 +18,36 @@ export const envSchema = z.object({
   SMTP_PASSWORD: z.string().default(""),
   SMTP_FROM: z.string().default(""),
   FRONTEND_URL: z.url()
-    .default("http://localhost:5173")
-    .refine((value) => ["http:", "https:"].includes(new URL(value).protocol)),
+    .refine((value) => ["http:", "https:"].includes(new URL(value).protocol))
+    .optional(),
 }).superRefine((values, context) => {
-  if (values.NODE_ENV === "production" && !values.CORS_ORIGIN) {
-    context.addIssue({
-      code: "custom",
-      path: ["CORS_ORIGIN"],
-      message: "CORS_ORIGIN is required in production",
-    });
+  if (values.NODE_ENV === "production") {
+    if (!values.CORS_ORIGIN) {
+      context.addIssue({
+        code: "custom",
+        path: ["CORS_ORIGIN"],
+        message: "CORS_ORIGIN is required in production",
+      });
+    }
+    if (!values.ML_API_KEY.trim()) {
+      context.addIssue({
+        code: "custom",
+        path: ["ML_API_KEY"],
+        message: "ML_API_KEY is required in production",
+      });
+    }
+    if (!values.FRONTEND_URL) {
+      context.addIssue({
+        code: "custom",
+        path: ["FRONTEND_URL"],
+        message: "FRONTEND_URL is required in production",
+      });
+    }
   }
-});
+}).transform((values) => ({
+  ...values,
+  FRONTEND_URL: values.FRONTEND_URL ?? "http://localhost:5173",
+}));
 
 export const env = envSchema.parse(process.env);
 

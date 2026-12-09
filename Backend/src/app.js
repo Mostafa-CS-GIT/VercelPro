@@ -3,7 +3,7 @@ import cors from "cors";
 import helmet from "helmet";
 import mongoose from "mongoose";
 import { ZodError } from "zod";
-import { env } from "./config/env.js";
+import { diseaseMlApiBaseUrl, env } from "./config/env.js";
 import authRoutes from "./routes/auth.js";
 import patientRoutes from "./routes/patients.js";
 import riskRoutes from "./routes/risk.js";
@@ -34,10 +34,24 @@ async function connectToDatabase() {
   await mongoConnectionPromise;
 }
 
-app.get("/api/health", (_req, res) => {
+async function checkModelsHealth() {
+  try {
+    const response = await fetch(`${diseaseMlApiBaseUrl()}/health`, {
+      signal: AbortSignal.timeout(3_000),
+    });
+    return response.ok ? "ok" : "unreachable";
+  } catch {
+    return "unreachable";
+  }
+}
+
+app.get("/api/health", async (_req, res) => {
+  const database = mongoose.connection.readyState === 1 ? "connected" : "disconnected";
+  const models = await checkModelsHealth();
   res.json({
-    status: "ok",
-    database: mongoose.connection.readyState === 1 ? "connected" : "disconnected",
+    status: database === "connected" && models === "ok" ? "ok" : "degraded",
+    database,
+    models,
     timestamp: new Date().toISOString(),
   });
 });
@@ -59,6 +73,12 @@ app.use("/api", ensureDatabaseConnection, riskRoutes);
 app.use((_req, res) => res.status(404).json({ error: "Route not found" }));
 
 app.use((error, _req, res, _next) => {
+  if (error?.type === "entity.parse.failed") {
+    return res.status(400).json({ error: "Invalid JSON payload" });
+  }
+  if (error?.type === "entity.too.large") {
+    return res.status(413).json({ error: "Request payload too large" });
+  }
   if (error instanceof ZodError) {
     return res.status(400).json({ error: "Invalid request", details: error.issues });
   }

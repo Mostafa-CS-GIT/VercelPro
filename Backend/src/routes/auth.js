@@ -170,8 +170,7 @@ router.post("/forgot-password", passwordResetRequestLimiter, async (req, res, ne
   try {
     const { email } = forgotPasswordSchema.parse(req.body);
     if (!isPasswordResetEmailConfigured()) {
-      console.warn("Password reset requested while SMTP is not configured.");
-      return res.status(202).json(passwordResetResponse);
+      return res.status(503).json({ error: "Password reset email is not configured on the server." });
     }
 
     const user = await User.findOne({ email });
